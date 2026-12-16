@@ -1,0 +1,28 @@
+[package]
+name = "darkrunner"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+autobins = false
+
+[[bin]]
+name = "msg"
+path = "src/bin/msg.rs"
+
+[[bin]]
+name = "msg-driver"
+path = "src/bin/msg-driver.rs"
+
+[features]
+fault-injection = []
+
+[dependencies]
+base64 = "0.22.1"
+hex = "0.4.3"
+libc = "0.2"
+md-5 = "0.10.6"
+rusqlite = { version = "0.40.2", default-features = false, features = ["limits", "modern_sqlite"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "raw_value", "float_roundtrip"] }
+sha2 = "0.10.9"
