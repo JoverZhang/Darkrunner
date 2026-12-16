@@ -76,3 +76,13 @@ pub fn relative(root: &Path, name: &str) -> Result<PathBuf> {
     )?;
     absolute(&root.join(name))
 }
+
+pub fn disjoint(input: &Path, store: &Path) -> Result<(PathBuf, PathBuf)> {
+    let input = absolute(input)?;
+    let store = absolute(store)?;
+    require(
+        !input.starts_with(&store) && !store.starts_with(&input),
+        "overlap",
+    )?;
+    Ok((input, store))
+}

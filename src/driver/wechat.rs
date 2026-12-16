@@ -1,3 +1,4 @@
+use super::Affinity;
 use super::protocol::{Cell, Fields};
 use crate::{Error, Result};
 use md5::{Digest, Md5};
@@ -6,13 +7,14 @@ use rusqlite::{Connection, Row};
 pub fn table(peer: &str) -> String {
     format!("Msg_{:x}", Md5::digest(peer.as_bytes()))
 }
-pub const COLUMNS: &[&str] = &[
-    "local_type",
-    "create_time",
-    "real_sender_id",
-    "message_content",
-    "server_id",
-    "packed_info_data",
+
+pub(super) const COLUMNS: &[(&str, Affinity)] = &[
+    ("local_type", Affinity::Integer),
+    ("create_time", Affinity::Integer),
+    ("real_sender_id", Affinity::Integer),
+    ("message_content", Affinity::Blob),
+    ("server_id", Affinity::Text),
+    ("packed_info_data", Affinity::Blob),
 ];
 
 pub fn fields(db: &Connection, r: &Row<'_>) -> Result<Fields> {

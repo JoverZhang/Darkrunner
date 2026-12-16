@@ -359,6 +359,19 @@ fn late_shard_failure_blocks_earlier_appends_and_retries_cleanly() {
     assert_eq!(lab.ids().last().unwrap(), "new");
 }
 
+fn assert_no_store_outputs(lab: &Lab) {
+    if lab.store.exists() {
+        let entries: Vec<_> = fs::read_dir(&lab.store)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(
+            entries.is_empty(),
+            "output before preflight completed {entries:?}"
+        );
+    }
+}
+
 #[test]
 fn fresh_round_rejects_external_database_or_duplicate_owner_before_binding() {
     let lab = Lab::fixture();
@@ -373,13 +386,7 @@ fn fresh_round_rejects_external_database_or_duplicate_owner_before_binding() {
         m["sources"][1]["account"] = json!("B");
         lab.put_manifest(&m);
         fails(&mut lab.sync(1), code);
-        assert!(lab.sql_events().is_empty() && lab.progress().is_empty() && lab.media().is_empty());
-        assert_eq!(
-            lab.db()
-                .query_row("SELECT count(*) FROM binding", [], |r| r.get::<_, u32>(0))
-                .unwrap(),
-            0
-        );
+        assert_no_store_outputs(&lab);
         assert_eq!(fs::read(&other).unwrap(), bytes);
     }
     fs::copy(&other, lab.source.join("wx2.db")).unwrap();
@@ -451,7 +458,7 @@ fn no_driver_fallback_and_second_request_exit_preserve_committed_page() {
     let msg = lab.root.join("msg");
     install_msg(&msg);
     fails(&mut lab.sync_with(msg, 1), "driver_start");
-    assert!(lab.ids().is_empty());
+    assert_no_store_outputs(&lab);
     fails(&mut lab.with_peer("second_exit", 1), "driver_exit");
     lab.assert_hit_and_reaped("second_exit");
     assert_eq!(lab.ids(), ["w1"]);
@@ -471,7 +478,7 @@ fn generated_rowid_alias_cannot_hide_late_rows_in_the_last_shard() {
     ))
     .unwrap();
     fails(&mut lab.sync(1), "layout");
-    assert!(lab.sql_events().is_empty() && lab.progress().is_empty());
+    assert_no_store_outputs(&lab);
     db.execute_batch(&format!("ALTER TABLE {WX} DROP COLUMN rowid"))
         .unwrap();
     ok(&mut lab.sync(1));
@@ -496,4 +503,122 @@ fn fractional_qq_anchor_round_trips_through_the_driver() {
     assert_eq!(exact, "1700000000.0000021");
     ok(&mut lab.sync(1));
     assert_eq!(lab.ids(), ["42"]);
+}
+
+fn assert_fixture_retry(lab: &Lab) {
+    ok(&mut lab.sync(1));
+    assert_eq!(
+        lab.ids(),
+        ["w1", "im1", "im2", "im3", "odd", "w2", "42", "42"]
+    );
+    assert_eq!(lab.events(0), lab.sql_events());
+    assert_eq!(lab.media().len(), 3);
+    assert_eq!(lab.progress().len(), 4);
+}
+
+#[test]
+fn incompatible_final_peer_affinity_blocks_every_scope_before_paging() {
+    let lab = Lab::fixture();
+    let empty = lab.root.join("empty.json");
+    fs::write(&empty, b"[]").unwrap();
+    ok(&mut lab.import("inbox", &empty));
+    let replace_peer = |declared: &str| {
+        lab.shard("qq.db")
+            .execute_batch(&format!(
+                r#"
+            ALTER TABLE group_msg_table DROP COLUMN "40021";
+            ALTER TABLE group_msg_table ADD COLUMN "40021" {declared};
+            UPDATE group_msg_table SET "40021"='123';
+        "#
+            ))
+            .unwrap();
+    };
+    replace_peer("INTEGER");
+    let before = fingerprint(&lab.source);
+    let out = lab.sync(1).output().unwrap();
+    assert_eq!(
+        (
+            lab.ids().len(),
+            lab.sql_events().len(),
+            lab.progress().len(),
+            lab.media().len()
+        ),
+        (0, 0, 0, 0),
+        "partial commits before final layout failure"
+    );
+    assert!(!out.status.success());
+    assert_eq!(out.stderr, b"layout\n");
+    assert_eq!(fingerprint(&lab.source), before);
+    assert!(!lab.store.join("objects").exists());
+    assert_eq!(
+        lab.db()
+            .query_row("SELECT count(*) FROM binding", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    replace_peer("VARCHAR(32)");
+    assert_fixture_retry(&lab);
+}
+
+#[test]
+fn parent_rejects_bad_open_response_before_initializing_the_store() {
+    let lab = Lab::fixture();
+    fails(&mut lab.with_peer("anchor", 1), "anchor");
+    lab.assert_hit_and_reaped("anchor");
+    assert_no_store_outputs(&lab);
+    assert_fixture_retry(&lab);
+}
+
+#[test]
+fn an_empty_existing_archive_waits_for_successful_preflight() {
+    use std::os::unix::fs::DirBuilderExt;
+    let lab = Lab::fixture();
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&lab.store)
+        .unwrap();
+    let path = lab.store.join("archive.db");
+    fs::write(&path, []).unwrap();
+    let before = fingerprint(&lab.store);
+    let original = lab.manifest();
+    let mut invalid = original.clone();
+    invalid["sources"][3]["file"] = json!("missing.db");
+    lab.put_manifest(&invalid);
+    fails(&mut lab.sync(1), "missing");
+    assert_eq!(fingerprint(&lab.store), before);
+    assert!(!lab.store.join("objects").exists());
+    lab.put_manifest(&original);
+    assert_fixture_retry(&lab);
+}
+
+#[test]
+fn schema_failure_rolls_back_all_initial_ddl_and_allows_a_sync_retry() {
+    use std::os::unix::fs::DirBuilderExt;
+    let lab = Lab::fixture();
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&lab.store)
+        .unwrap();
+    let db = rusqlite::Connection::open(lab.store.join("archive.db")).unwrap();
+    // An index occupies the name of a table created late in initialization.
+    db.execute_batch(
+        "CREATE TABLE obstruction(id INTEGER); CREATE INDEX progress ON obstruction(id)",
+    )
+    .unwrap();
+    let schema = || {
+        db.prepare("SELECT name FROM sqlite_schema ORDER BY name")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>()
+    };
+    let before = schema();
+    let input = std::path::Path::new("examples/inbox.json")
+        .canonicalize()
+        .unwrap();
+    fails(&mut lab.import("inbox", &input), "database");
+    assert_eq!(schema(), before, "partial schema survived a failed setup");
+    db.execute_batch("DROP TABLE obstruction").unwrap();
+    assert_fixture_retry(&lab);
 }

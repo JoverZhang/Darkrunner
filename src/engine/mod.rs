@@ -5,7 +5,7 @@ pub use watch::watch;
 
 use crate::{
     Error, Result,
-    archive::Archive,
+    archive::Writer,
     driver::{
         client::{DriverClient, MessageDriver},
         manifest,
@@ -71,16 +71,11 @@ fn validate_page(
 
 pub fn sync_once(source: &Path, store: &Path, limit: u32) -> Result<()> {
     require((1..=PAGE).contains(&limit), "page_limit")?;
-    let source = paths::absolute(source)?;
-    let store = paths::absolute(store)?;
-    require(
-        !source.starts_with(&store) && !store.starts_with(&source),
-        "overlap",
-    )?;
-    let mut db = Archive::writer(&store)?;
+    let (source, store) = paths::disjoint(source, store)?;
+    let writer = Writer::acquire(&store)?;
     let objects = crate::media::ObjectStore::checked(&store)?;
     let scopes = manifest(&source)?;
-    let (binding, resume) = db.prepare(&scopes)?;
+    let (binding, resume) = writer.prepare(&scopes)?;
     let mut driver = DriverClient::start(&source)?;
     let windows = driver.open(resume.clone())?;
     require(windows.len() == scopes.len(), "windows")?;
@@ -96,6 +91,7 @@ pub fn sync_once(source: &Path, store: &Path, limit: u32) -> Result<()> {
             "anchor",
         )?;
     }
+    let mut db = writer.initialize()?;
     db.bind(&binding)?;
     for window in windows {
         let mut expected = resume.iter().find(|c| c.scope == window.scope).cloned();

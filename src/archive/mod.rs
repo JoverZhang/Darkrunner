@@ -6,26 +6,42 @@ use crate::{Error, Result, message::Message, paths};
 use rusqlite::{Connection, OpenFlags, params};
 use std::{fs::File, path::Path};
 
+pub struct Writer<'a> {
+    root: &'a Path,
+    existing: Option<Connection>,
+    lock: File,
+}
+
 pub struct Archive {
     conn: Connection,
     _writer: File,
 }
 
-fn open(root: &Path, write: bool) -> Result<Connection> {
+fn check_sidecars(root: &Path) -> Result<()> {
     for suffix in ["-wal", "-shm", "-journal"] {
         let path = root.join(format!("archive.db{suffix}"));
         if paths::metadata(&path)?.is_some() {
             paths::regular(&path, false)?;
         }
     }
+    Ok(())
+}
+
+enum Access {
+    ReadOnly,
+    Resume,
+    Create,
+}
+
+fn open(root: &Path, access: Access) -> Result<Connection> {
+    check_sidecars(root)?;
     let path = root.join("archive.db");
-    let file = paths::regular(&path, write)?;
-    let access = if write {
-        OpenFlags::SQLITE_OPEN_READ_WRITE
-    } else {
-        OpenFlags::SQLITE_OPEN_READ_ONLY
+    let file = paths::regular(&path, matches!(access, Access::Create))?;
+    let flags = match access {
+        Access::ReadOnly => OpenFlags::SQLITE_OPEN_READ_ONLY,
+        Access::Resume | Access::Create => OpenFlags::SQLITE_OPEN_READ_WRITE,
     };
-    let db = Connection::open_with_flags(&path, access | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+    let db = Connection::open_with_flags(&path, flags | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
     drop(file);
     db.execute_batch(
         "PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;",
@@ -33,21 +49,44 @@ fn open(root: &Path, write: bool) -> Result<Connection> {
     Ok(db)
 }
 
-impl Archive {
-    pub fn writer(root: &Path) -> Result<Self> {
-        let root = paths::absolute(root)?;
-        paths::private_dir(&root, true)?;
-        let lock = File::open(&root)?;
+impl<'a> Writer<'a> {
+    pub fn acquire(root: &'a Path) -> Result<Self> {
+        // Keep one stable lock inode even when the first preflight fails.
+        paths::private_dir(root, true)?;
+        let lock = File::open(root)?;
         lock.try_lock().map_err(|_| Error("writer_busy"))?;
         #[cfg(feature = "fault-injection")]
         crate::gate("writer_gate", "writer_ready", true)?;
-        let conn = open(&root, true)?;
-        conn.execute_batch(include_str!("schema.sql"))?;
+        let existing = if paths::metadata(&root.join("archive.db"))?.is_some() {
+            // A previously interrupted write may require SQLite journal recovery.
+            Some(open(root, Access::Resume)?)
+        } else {
+            check_sidecars(root)?;
+            None
+        };
         Ok(Self {
-            conn,
-            _writer: lock,
+            root,
+            lock,
+            existing,
         })
     }
+
+    pub fn initialize(self) -> Result<Archive> {
+        let mut conn = match self.existing {
+            Some(conn) => conn,
+            None => open(self.root, Access::Create)?,
+        };
+        let schema = conn.transaction()?;
+        schema.execute_batch(include_str!("schema.sql"))?;
+        schema.commit()?;
+        Ok(Archive {
+            conn,
+            _writer: self.lock,
+        })
+    }
+}
+
+impl Archive {
     pub fn commit_import(&mut self, rows: Vec<Message>) -> Result<()> {
         let tx = self.conn.transaction()?;
         for row in &rows {

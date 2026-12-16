@@ -31,4 +31,4 @@ A single writer owns the local archive. A bounded driver session owns the read v
 Unverified assumptions include the stability of real accounts and IDs, real message encodings and any platform beyond Linux. A matching last-row digest cannot identify all earlier edits or identical replacements. The same user can replace a binary or race a file check. Keep the installation and directories under your control.
 ## Status
 
-T0 through T6 are complete. T7 implementation checks and author review are complete. Independent review is tracked separately. The remaining unknowns are real client behavior, macOS compatibility and upstream safety. None is a prerequisite for running this synthetic Linux example.
+T0 through T6 are complete. T7 implementation checks and author review are complete. The [verification record](VERIFICATION.md) includes follow-up checks for import paths, media interruptions, schema compatibility and first sync. Independent review is tracked separately. The remaining unknowns are real client behavior, macOS compatibility and upstream safety. None is a prerequisite for running this synthetic Linux example.

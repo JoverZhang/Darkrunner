@@ -319,3 +319,57 @@ fn media_requires_a_registered_row_and_bounded_request() {
         json!({"Failed":"block_limit"})
     );
 }
+
+#[test]
+fn open_checks_the_declared_affinity_of_each_selected_table() {
+    let wrong_type = format!(
+        "ALTER TABLE {WX} DROP COLUMN local_type;
+         ALTER TABLE {WX} ADD COLUMN local_type NUMERIC"
+    );
+    for (file, sql) in [
+        (
+            "wx1.db",
+            "DROP TABLE Name2Id; CREATE TABLE Name2Id(user_name BLOB)",
+        ),
+        ("wx2.db", wrong_type.as_str()),
+        (
+            "qq.db",
+            r#"ALTER TABLE c2c_msg_table DROP COLUMN "40050";
+               ALTER TABLE c2c_msg_table ADD COLUMN "40050" TEXT"#,
+        ),
+        (
+            "qq.db",
+            r#"ALTER TABLE group_msg_table DROP COLUMN "40800";
+               ALTER TABLE group_msg_table ADD COLUMN "40800" INTEGER"#,
+        ),
+    ] {
+        let lab = Lab::fixture();
+        lab.shard(file).execute_batch(sql).unwrap();
+        refused(&lab, "layout");
+    }
+    let lab = Lab::fixture();
+    lab.shard("qq.db")
+        .execute_batch(
+            r#"
+        ALTER TABLE c2c_msg_table RENAME TO original;
+        CREATE TABLE c2c_msg_table (
+            "40001" BIGINT, "40050" DOUBLE PRECISION, "40090" CLOB,
+            "40033" INT, "40020" VARCHAR, "40800", "40030" CHAR(3)
+        );
+        INSERT INTO c2c_msg_table SELECT * FROM original;
+    "#,
+        )
+        .unwrap();
+    let mut peer = Peer::start(&lab);
+    let windows = peer.open();
+    let page = peer.send(read(&windows[2]["scope"], 1));
+    assert_eq!(
+        page["Page"]["rows"][0]["fields"]["qq"]["40050"]["real"],
+        100.25
+    );
+    assert_eq!(
+        page["Page"]["rows"][0]["fields"]["qq"]["40800"]["blob"],
+        "aGVsbG8="
+    );
+    peer.close();
+}

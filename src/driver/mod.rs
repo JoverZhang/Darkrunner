@@ -75,7 +75,33 @@ struct View {
     columns: String,
 }
 
-fn check_table(db: &Connection, table: &str, columns: &[&str]) -> Result<()> {
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Affinity {
+    Integer,
+    Text,
+    Blob,
+    Real,
+    Numeric,
+}
+
+// SQLite applies these substring rules in order. The declared affinity is
+// independent of the storage class of any particular value in the column.
+fn affinity(declared: &str) -> Affinity {
+    let name = declared.to_ascii_uppercase();
+    if name.contains("INT") {
+        Affinity::Integer
+    } else if ["CHAR", "CLOB", "TEXT"].iter().any(|s| name.contains(s)) {
+        Affinity::Text
+    } else if name.is_empty() || name.contains("BLOB") {
+        Affinity::Blob
+    } else if ["REAL", "FLOA", "DOUB"].iter().any(|s| name.contains(s)) {
+        Affinity::Real
+    } else {
+        Affinity::Numeric
+    }
+}
+
+fn check_table(db: &Connection, table: &str, columns: &[(&str, Affinity)]) -> Result<()> {
     let plain: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_list
            WHERE schema='main' AND name=? AND type='table' AND wr=0)",
@@ -83,18 +109,25 @@ fn check_table(db: &Connection, table: &str, columns: &[&str]) -> Result<()> {
         |r| r.get(0),
     )?;
     // Generated columns can shadow rowid, even on a regular rowid table.
-    let mut stmt = db.prepare("SELECT name,hidden FROM pragma_table_xinfo(?)")?;
+    let mut stmt = db.prepare("SELECT name,type,hidden FROM pragma_table_xinfo(?)")?;
     let found = stmt
         .query_map([table], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            let declared: String = r.get(1)?;
+            Ok((
+                r.get::<_, String>(0)?,
+                affinity(&declared),
+                r.get::<_, i64>(2)?,
+            ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     require(
         plain
             && found.len() == columns.len()
-            && columns
-                .iter()
-                .all(|c| found.iter().any(|(s, hidden)| *hidden == 0 && s == c)),
+            && columns.iter().all(|(name, kind)| {
+                found
+                    .iter()
+                    .any(|(s, actual, hidden)| *hidden == 0 && s == name && actual == kind)
+            }),
         "layout",
     )
 }
@@ -127,7 +160,7 @@ impl View {
         )?;
         let (table, predicate, columns) = match scope.chat.source {
             Source::Wechat => {
-                check_table(&db, "Name2Id", &["user_name"])?;
+                check_table(&db, "Name2Id", &[("user_name", Affinity::Text)])?;
                 (
                     wechat::table(&scope.chat.peer),
                     "?1 IS NOT NULL".to_owned(),
@@ -137,7 +170,7 @@ impl View {
             Source::Qq => {
                 let (table, col) = qq::table(scope.chat.kind);
                 let mut cols = qq::COLUMNS.to_vec();
-                cols.push(col);
+                cols.push((col, Affinity::Text));
                 (
                     table.to_owned(),
                     format!("\"{col}\" COLLATE BINARY = ?1"),
@@ -148,7 +181,7 @@ impl View {
         check_table(&db, &table, &columns)?;
         let columns = columns
             .iter()
-            .map(|s| format!("\"{s}\""))
+            .map(|(s, _)| format!("\"{s}\""))
             .collect::<Vec<_>>()
             .join(",");
         let selection = format!("FROM \"{table}\" WHERE {predicate}");

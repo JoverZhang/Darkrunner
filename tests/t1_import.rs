@@ -272,3 +272,44 @@ fn fractional_timestamp_on_the_far_side_of_a_boundary_is_not_rounded_away() {
     window(&lab, &[message, tail], Some("conflict"));
     assert_eq!(lab.events(0).len(), 1);
 }
+
+#[test]
+fn import_inside_store_preserves_inputs_and_never_opens_sqlite() {
+    use std::os::unix::fs::DirBuilderExt;
+    let original = fs::read("examples/inbox.json").unwrap();
+    for name in [
+        "archive.db-journal",
+        "archive.db-wal",
+        "archive.db-shm",
+        "nested/input.json",
+    ] {
+        let lab = Lab::new();
+        let file = lab.store.join(name);
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(file.parent().unwrap())
+            .unwrap();
+        fs::write(&file, &original).unwrap();
+        let relative = Path::new("./store/.").join(name);
+        let out = lab.import("inbox", &relative).output().unwrap();
+        assert!(
+            file.is_file(),
+            "input was removed with status {}",
+            out.status
+        );
+        assert_eq!(fs::read(&file).unwrap(), original);
+        assert_eq!(out.stderr, b"overlap\n");
+        assert!(!out.status.success());
+        assert!(!lab.store.join("archive.db").exists());
+        let disjoint = lab.root.join("store-input.json");
+        fs::rename(&file, &disjoint).unwrap();
+        ok(&mut lab.import("inbox", &disjoint));
+        assert_eq!(lab.sql_events().len(), 3);
+        assert_eq!(fs::read(disjoint).unwrap(), original);
+    }
+    let lab = Lab::new();
+    fs::write(&lab.store, &original).unwrap();
+    fails(&mut lab.import("inbox", &lab.store), "overlap");
+    assert_eq!(fs::read(&lab.store).unwrap(), original);
+}

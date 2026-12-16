@@ -1,4 +1,4 @@
-use super::{Archive, insert};
+use super::{Archive, Writer, insert};
 use crate::{
     Error, Result,
     driver::protocol::{Checkpoint, Cursor, Scope},
@@ -25,24 +25,36 @@ fn checkpoint(conn: &Connection, scope: &Scope) -> Result<Option<Checkpoint>> {
         .optional()?)
 }
 
-impl Archive {
+impl Writer<'_> {
     pub fn prepare(&self, scopes: &[Scope]) -> Result<(String, Vec<Checkpoint>)> {
         let mut sorted = scopes.to_vec();
         sorted.sort();
         let manifest = serde_json::to_string(&sorted)?;
-        let stored: Option<String> = self
-            .conn
+        let Some(conn) = &self.existing else {
+            return Ok((manifest, Vec::new()));
+        };
+        let empty: bool =
+            conn.query_row("SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| {
+                r.get(0)
+            })?;
+        if empty {
+            return Ok((manifest, Vec::new()));
+        }
+        let stored: Option<String> = conn
             .query_row("SELECT manifest FROM binding WHERE id=1", [], |r| r.get(0))
             .optional()?;
         require(stored.is_none_or(|s| s == manifest), "manifest_changed")?;
         let mut resume = Vec::new();
         for scope in scopes {
-            if let Some(c) = checkpoint(&self.conn, scope)? {
+            if let Some(c) = checkpoint(conn, scope)? {
                 resume.push(c);
             }
         }
         Ok((manifest, resume))
     }
+}
+
+impl Archive {
     pub fn bind(&self, manifest: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO binding VALUES(1,?) ON CONFLICT(id) DO NOTHING",

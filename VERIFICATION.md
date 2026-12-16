@@ -83,21 +83,31 @@ After all stages passed, the first intact verifier invocation on a host-target d
 
 `bash scripts/check.sh all` passed on Linux with fresh temporary data. The script verified all four pinned files, checked rustfmt, ran locked Clippy with warnings denied, ran the locked all-feature tests, checked that every named test reported success, reran each mutation in a disposable copy, verified the ordered black-box output, and exercised both no-default-feature release binaries. The separate `cargo clippy --locked --all-targets --no-default-features -- -D warnings` check also passed. All builds used Cargo offline. The README example and read-only SQL ran as written.
 
-| Integration target | Passed | Additional cases from final review |
+| Integration target | Passed | Additional cases from author review |
 | --- | ---: | --- |
-| [t1_import](tests/t1_import.rs) | 5 | `fractional_timestamp_on_the_far_side_of_a_boundary_is_not_rounded_away` |
-| [t2_driver](tests/t2_driver.rs) | 6 | Media reference and block checks are included here. |
-| [t3_sync](tests/t3_sync.rs) | 14 | `generated_rowid_alias_cannot_hide_late_rows_in_the_last_shard`, `fractional_qq_anchor_round_trips_through_the_driver` |
+| [t1_import](tests/t1_import.rs) | 6 | `fractional_timestamp_on_the_far_side_of_a_boundary_is_not_rounded_away` |
+| [t2_driver](tests/t2_driver.rs) | 7 | Media reference and block checks are included here. |
+| [t3_sync](tests/t3_sync.rs) | 18 | `generated_rowid_alias_cannot_hide_late_rows_in_the_last_shard`, `fractional_qq_anchor_round_trips_through_the_driver` |
 | [t4_recovery](tests/t4_recovery.rs) | 4 | P4 captures all five independent archive and CLI snapshots before comparing consecutive prefixes. |
-| [t5_media](tests/t5_media.rs) | 7 | `interrupted_reuse_of_existing_object_leaves_no_temporary_duplicate` |
+| [t5_media](tests/t5_media.rs) | 8 | `interrupted_reuse_of_existing_object_leaves_no_temporary_duplicate` |
 | [t6_watch_security](tests/t6_watch_security.rs) | 7 | The synchronization helpers also pass compilation checks with the feature off. |
 
-The final run passed 43 integration tests with none ignored. The four new regressions reproduced failures before the fixes.
+The final run passed 50 integration tests with none ignored. The first author review reproduced four failures before the fixes.
 
 - A file with a timestamp just above the upper bound was accepted after floating-point rounding. `message/time.rs` now orders normalized decimal digits and stores `timestamp_exact`. Equal values with trailing zeros replay, while a change below double precision conflicts.
 - A generated column named `rowid` hid a physical row. `driver::check_table` now checks generated columns as well as ordinary columns. The malformed final scope fails preflight with no committed progress. Repair imports the hidden append.
 - A QQ REAL timestamp changed from 1700000000.0000021 to 1700000000.000002 on the wire. After repeating T0 and enabling precise float parsing, the unchanged source resumes. An additional release run compared all 1,000 synthetic values from two series against the raw records after two syncs. The series used 1700000000 plus multiples 1 through 500 of two to the power of -22, and 100.12345678901234 plus integers 0 through 499. The earlier parser changed 64 of those values. The final build changed zero.
 - Reusing an existing digest after interruption could leave two files for one object. Recovery now clears only the corresponding checked staging path before verifying the published digest. Both interruption points recover with one file and unchanged events even after deleting the original.
+
+### Follow-up regressions
+
+Each correction started with a failing CLI or protocol test. After the fixes, `bash scripts/check.sh` passed with each argument from `t0` through `t6` under a new network namespace. The counts above include seven additional integration tests.
+
+- T1 `import_inside_store_preserves_inputs_and_never_opens_sqlite` reproduced a successful import that deleted the input named `archive.db-journal`. The normalized path check now rejects the store itself, nested inputs and the journal, WAL and shared memory names. Input bytes survive, no archive appears and the same data outside the store imports three events.
+- T5 `a_status_or_an_exit_after_media_bytes_keeps_the_job_retryable` requests block two of a 131,076-byte image at offset 65,536. A late rejection previously returned success. Both late status replies now fail with `media_interrupted`. A peer exit closes the pipe and produces `driver_exit`. Each failure leaves one pending job without a digest, no files and one event. Two real retries produce the exact image and preserve that event.
+- T3 `incompatible_final_peer_affinity_blocks_every_scope_before_paging` changed QQ group column `40021` to INTEGER. Page size one initially committed seven messages, seven events, three progress rows and three jobs before failing. It now reports `layout` with all four counts zero, no binding and no objects. Repair with VARCHAR restores the full fixture. T2 `open_checks_the_declared_affinity_of_each_selected_table` also rejects incompatible WeChat, mapping and QQ columns during Open and checks fractional time and BLOB bytes with equivalent declarations.
+- T3 `parent_rejects_bad_open_response_before_initializing_the_store` and the fresh B3 cases initially found `archive.db` after a bad anchor, invalid path, duplicate owner, generated column or missing driver. The store directory now remains empty. T6 checks that unsafe output entries remain the only entries. T3 `an_empty_existing_archive_waits_for_successful_preflight` preserves a zero-byte archive until a missing final shard is restored. The empty-source binding and committed-page recovery cases also pass.
+- T3 `schema_failure_rolls_back_all_initial_ddl_and_allows_a_sync_retry` obstructs creation of the progress table during initial import. The failed batch left ten schema entries including the two fixture entries. Atomic initialization retains only those two. Removing the obstruction allows sync to import eight messages and events with all four positions and three jobs.
 
 ### Coverage review
 
@@ -120,7 +130,7 @@ Author review covered 10/10 decisions. The stage entries above map all 11/11 sce
 
 ### Runtime observation and remaining scope
 
-The final debug verifier and production checks ran separately under `unshare --user --map-root-user --net` and `strace -ff -qq -e trace=network,execve,execveat`. Each trace included its Python harness. Debug launched 15 CLI and six driver processes. Release launched 23 CLI and nine driver processes. Neither trace contained a network syscall or an additional helper invocation. A separate release sync with a hard-linked valid archive returned `file_alias`. A trace of open, openat, openat2, newfstatat and statx showed four archive or sidecar metadata queries and zero opens of those paths. This supplements the code and fingerprint checks.
+The final debug verifier and production checks ran separately under `unshare --user --map-root-user --net` and `strace -ff -qq -e trace=network,execve,execveat`. Each trace included its Python harness. Debug launched 15 CLI and six driver processes. Release launched 23 CLI and nine driver processes. Neither trace contained a network syscall or an additional helper invocation. A separate release sync with a hard-linked valid archive returned `file_alias`. A trace of open, openat, openat2, newfstatat and statx showed five archive or sidecar metadata queries and zero opens of those paths. With traversal in the final manifest entry, sync returned `path`, made four such metadata queries, opened none of those paths and left an empty store directory.
 
 These observations cover the executed paths, installed libraries and host. They do not exclude unobserved branches or behavior on another build, and isolation here depends on host permissions. Writing and reading as the same user assumes stable directories during a round. Source mutations outside the append-only model, power loss and consumer-side duplicate handling remain outside the guarantees.
 
@@ -132,6 +142,7 @@ These observations cover the executed paths, installed libraries and host. They 
 | Upstream program safety audit | Unverified. Only pinned fictional data and the license were used. |
 
 This is the implementation author's record. Independent review results belong with the review.
+
 ### Fresh-copy replay
 
-A clean directory received only the intended public files, excluding build outputs and both original data files. Every public file decoded as ASCII and all relative documentation links resolved. The two originals were restored with `python3 -I -B scripts/kit.py --from-dir "$ORIGINALS"` under network isolation. A clean `unshare --user --map-root-user --net bash scripts/check.sh all` passed all 43 tests, four mutation and restoration pairs, eight ordered checks and all production runs. The separate download option was also tested during preparation in an empty copy and produced the same digests.
+A clean directory received only the intended public files, excluding build outputs and both original data files. Every public file decoded as ASCII and all relative documentation links resolved. The two originals were restored with `python3 -I -B scripts/kit.py --from-dir "$ORIGINALS"` under network isolation. A clean `unshare --user --map-root-user --net bash scripts/check.sh all` passed all 50 tests, four mutation and restoration pairs, eight ordered checks and all production runs. The separate download option was also tested during preparation in an empty copy and produced the same digests.

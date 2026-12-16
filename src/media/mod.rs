@@ -47,8 +47,11 @@ fn recover_one(
     let mut size = None;
     loop {
         match driver.read_media(&job.source, offset)? {
-            MediaReply::Missing => return Ok("missing"),
-            MediaReply::Rejected => return Ok("rejected"),
+            MediaReply::Missing if size.is_none() => return Ok("missing"),
+            MediaReply::Rejected if size.is_none() => return Ok("rejected"),
+            MediaReply::Missing | MediaReply::Rejected => {
+                return Err(crate::Error("media_interrupted"));
+            }
             MediaReply::Chunk {
                 offset: actual,
                 total,

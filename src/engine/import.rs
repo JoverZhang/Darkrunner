@@ -1,6 +1,6 @@
 use crate::{
     Error, Result,
-    archive::Archive,
+    archive::Writer,
     message::{Conversation, Message, Source, Timestamp, key, name, strong_id},
     paths, require,
 };
@@ -9,7 +9,8 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub fn import(input: &Path, format: &str, store: &Path) -> Result<()> {
-    let bytes = paths::read_bounded(&paths::absolute(input)?, 16 * 1024 * 1024)?;
+    let (input, store) = paths::disjoint(input, store)?;
+    let bytes = paths::read_bounded(&input, 16 * 1024 * 1024)?;
     let rows = match format {
         "inbox" => {
             let digest = hex::encode(Sha256::digest(&bytes));
@@ -31,7 +32,7 @@ pub fn import(input: &Path, format: &str, store: &Path) -> Result<()> {
         "window" => window(std::str::from_utf8(&bytes).map_err(|_| Error("json"))?)?,
         _ => return Err(Error("usage")),
     };
-    Archive::writer(store)?.commit_import(rows)
+    Writer::acquire(&store)?.initialize()?.commit_import(rows)
 }
 
 fn window(text: &str) -> Result<Vec<Message>> {

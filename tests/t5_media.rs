@@ -207,23 +207,43 @@ fn repeated_skipped_or_early_final_block_never_publishes_partial_bytes() {
         ("media_total", "object_limit"),
         ("media_early", "media_length"),
     ] {
-        let lab = one();
-        let mut data = vec![0x41; 65536];
-        data.extend(vec![0x42; 65536]);
-        data.extend(b"final");
-        fs::write(lab.source.join("media/a.png"), &data).unwrap();
-        fails(&mut lab.with_peer(mode, 1), code);
-        lab.assert_hit_and_reaped(mode);
-        let before = lab.sql_events();
-        assert_eq!(before.len(), 1);
-        assert_eq!(lab.media(), [("im1".into(), "pending".into(), None)]);
-        assert_eq!(fs::read_dir(objects(&lab)).unwrap().count(), 0);
-        ok(&mut lab.sync(1));
-        ok(&mut lab.sync(1));
-        assert_eq!(lab.events(0), before);
-        assert_eq!(lab.media(), [available("im1", &data)]);
-        assert_eq!(fs::read(objects(&lab).join(sha(&data))).unwrap(), data);
+        assert_incomplete_media_recovers(mode, code);
     }
+}
+
+#[test]
+fn a_status_or_an_exit_after_media_bytes_keeps_the_job_retryable() {
+    for (mode, code) in [
+        ("media_exit", "driver_exit"),
+        ("media_rejected", "media_interrupted"),
+        ("media_missing", "media_interrupted"),
+    ] {
+        assert_incomplete_media_recovers(mode, code);
+    }
+}
+
+fn assert_incomplete_media_recovers(mode: &str, code: &str) {
+    let lab = one();
+    let mut data = vec![0x41; 65536];
+    data.extend(vec![0x42; 65536]);
+    data.extend(b"tail");
+    fs::write(lab.source.join("media/a.png"), &data).unwrap();
+    fails(&mut lab.with_peer(mode, 1), code);
+    lab.assert_hit_and_reaped(mode);
+    let before = lab.sql_events();
+    assert_eq!(before.len(), 1);
+    assert_eq!(lab.media(), [("im1".into(), "pending".into(), None)]);
+    let expected: Option<String> = lab
+        .db()
+        .query_row("SELECT expected FROM media", [], |r| r.get(0))
+        .unwrap();
+    assert!(expected.is_none());
+    assert_eq!(fs::read_dir(objects(&lab)).unwrap().count(), 0);
+    ok(&mut lab.sync(1));
+    ok(&mut lab.sync(1));
+    assert_eq!(lab.events(0), before);
+    assert_eq!(lab.media(), [available("im1", &data)]);
+    assert_eq!(fs::read(objects(&lab).join(sha(&data))).unwrap(), data);
 }
 
 #[test]

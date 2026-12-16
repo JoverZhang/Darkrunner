@@ -1,3 +1,4 @@
+use super::Affinity;
 use super::protocol::{Cell, Fields};
 use crate::{Result, message::Kind};
 pub fn table(kind: Kind) -> (&'static str, &'static str) {
@@ -6,7 +7,16 @@ pub fn table(kind: Kind) -> (&'static str, &'static str) {
         Kind::Group => ("group_msg_table", "40021"),
     }
 }
-pub const COLUMNS: &[&str] = &["40001", "40050", "40090", "40033", "40020", "40800"];
+
+pub(super) const COLUMNS: &[(&str, Affinity)] = &[
+    ("40001", Affinity::Integer),
+    ("40050", Affinity::Real),
+    ("40090", Affinity::Text),
+    ("40033", Affinity::Integer),
+    ("40020", Affinity::Text),
+    ("40800", Affinity::Blob),
+];
+
 pub fn fields(r: &rusqlite::Row<'_>) -> Result<Fields> {
     Ok(Fields::Qq {
         id: Cell::get(r, 1)?,

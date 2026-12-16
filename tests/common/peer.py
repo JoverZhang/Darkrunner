@@ -43,6 +43,24 @@ for line in sys.stdin.buffer:
         body["Opened"][-1]["previous_anchor"] = "0" * 64
     elif "Media" in body and mode.startswith("media_") and op["ReadMedia"]["offset"] > 0:
         chunk = body["Media"]["Chunk"]
+        if mode in ("media_rejected", "media_missing", "media_exit"):
+            if op["ReadMedia"]["offset"] != 65536:
+                raise RuntimeError("expected the second media request")
+            stop()
+            hit()
+            if mode == "media_exit":
+                sys.exit(77)
+            body["Media"] = "Rejected" if mode == "media_rejected" else "Missing"
+            print(json.dumps(reply), flush=True)
+            # Allow a faulty parent to complete Close without a second fault.
+            close_line = sys.stdin.buffer.readline()
+            if close_line:
+                close = json.loads(close_line)
+                if close["body"] != "Close":
+                    raise RuntimeError("unexpected request after media status")
+                close["body"] = "Closed"
+                print(json.dumps(close))
+            break
         if mode == "media_repeat":
             chunk["offset"] = 0
         elif mode == "media_skip":

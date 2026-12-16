@@ -40,7 +40,7 @@ This checks all four pinned inputs, formatting, Clippy, integration tests, four 
 
 ## Try the release programs
 
-After the full check, create an isolated example directory and load the translated files.
+After the full check, create an isolated example directory and load the translated files. Keep import files and the source directory outside the store.
 
 ```bash
 host="$(rustc -vV | sed -n 's/^host: //p')"

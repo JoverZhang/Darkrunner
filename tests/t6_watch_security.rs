@@ -197,6 +197,11 @@ fn preexisting_db_links_companions_and_object_tree_do_not_reach_external_files()
         lab.append("wx2.db", "write", 88, b"changed");
         let source = fingerprint(&lab.source);
         fails(&mut lab.sync(1), code);
+        assert_eq!(
+            fs::read_dir(&lab.store).unwrap().count(),
+            1,
+            "unexpected preflight output"
+        );
         assert_eq!(fingerprint(&outside), initial);
         assert_eq!(fingerprint(&lab.source), source);
         if matches!(entry, "hardlink" | "archive.db") {
