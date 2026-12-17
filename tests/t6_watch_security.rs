@@ -1,66 +1,17 @@
 mod common;
 use common::*;
 #[cfg(feature = "fault-injection")]
-mod controls {
-    use super::{Lab, MSG};
-    use std::{
-        io::{BufRead, BufReader, Write},
-        process::{Child, ChildStderr, Command, Stdio},
-    };
+use controls::Gate;
 
-    pub fn watch(lab: &Lab, rounds: u32) -> Command {
-        let mut c = lab.command(MSG, "watch");
-        c.arg("--source")
-            .arg(&lab.source)
-            .args(["--interval-ms", "1", "--max-polls"])
-            .arg(rounds.to_string());
-        c
-    }
-    pub struct Gate {
-        child: Child,
-        err: BufReader<ChildStderr>,
-    }
-    impl Gate {
-        pub fn start(cmd: &mut Command, mode: &str) -> Self {
-            let mut child = cmd
-                .env("MSG_TEST_FAULT", mode)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            let err = BufReader::new(child.stderr.take().unwrap());
-            Self { child, err }
-        }
-        pub fn observe(&mut self, expected: &str) {
-            let mut line = String::new();
-            self.err.read_line(&mut line).unwrap();
-            assert_eq!(line, format!("{expected}\n"));
-        }
-        pub fn resume(&mut self) {
-            writeln!(self.child.stdin.as_mut().unwrap(), "next").unwrap();
-        }
-        pub fn finish(mut self, success: bool) {
-            self.child.stdin.take();
-            assert_eq!(self.child.wait().unwrap().success(), success);
-            assert!(self.err.fill_buf().unwrap().is_empty());
-            assert!(
-                BufReader::new(self.child.stdout.take().unwrap())
-                    .fill_buf()
-                    .unwrap()
-                    .is_empty()
-            );
-        }
-    }
-    impl Drop for Gate {
-        fn drop(&mut self) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
-    }
-}
 #[cfg(feature = "fault-injection")]
-use controls::{Gate, watch};
+fn watch(lab: &Lab, rounds: u32) -> std::process::Command {
+    let mut c = lab.command(MSG, "watch");
+    c.arg("--source")
+        .arg(&lab.source)
+        .args(["--interval-ms", "1", "--max-polls"])
+        .arg(rounds.to_string());
+    c
+}
 
 #[test]
 #[cfg(feature = "fault-injection")]

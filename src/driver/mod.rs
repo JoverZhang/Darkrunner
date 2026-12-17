@@ -171,6 +171,13 @@ impl View {
                 let (table, col) = qq::table(scope.chat.kind);
                 let mut cols = qq::COLUMNS.to_vec();
                 cols.push((col, Affinity::Text));
+                if db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo(?) WHERE name='fixture_image')",
+                    [table],
+                    |row| row.get::<_, bool>(0),
+                )? {
+                    cols.push(("fixture_image", Affinity::Blob));
+                }
                 (
                     table.to_owned(),
                     format!("\"{col}\" COLLATE BINARY = ?1"),

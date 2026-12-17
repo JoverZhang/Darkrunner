@@ -4,6 +4,8 @@ Archive fictional WeChat and QQ messages on Linux. `msg` imports JSON files, syn
 
 Use local directories you control. Keep real clients, credentials and chat data out of this workflow. The [fixture format](docs/format.md) defines the supported data, limits and failure behavior.
 
+The separate [Linux client lab](lab/README.md) runs isolated, signed-out desktops. Live message access remains blocked. Run `bash scripts/check.sh clients` to repeat the fictional two-platform regression suite twice without any client or login.
+
 ## Prepare once
 
 Use stable Rust with rustfmt and Clippy, a system linker, pkg-config, SQLite 3.38 or later with JSON support, Bash, GNU coreutils and Python 3.9 or later with sqlite3. Run commands at the project root. Check [dependency provenance and build hooks](DEPENDENCIES.md) before compiling.

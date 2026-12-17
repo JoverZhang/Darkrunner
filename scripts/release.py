@@ -70,7 +70,8 @@ def main():
         media = query(store, "SELECT source_id,status,sha256 FROM v_media ORDER BY source_id")
         check(media == [(i, "available", digest) for i in ("im1", "im2", "im3")], "media repair")
         print("PASS release import, sync, events, watch and image repair")
-        for mode in ("before_commit", "after_commit", "before_publish", "after_publish", "poll_gate", "writer_gate"):
+        for mode in ("before_commit", "after_commit", "before_publish", "after_publish",
+                     "poll_gate", "writer_gate", "snapshot_gate"):
             source = work / f"input-{mode}"
             fixture(source)
             store = work / f"store-{mode}"

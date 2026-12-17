@@ -78,6 +78,8 @@ pub fn sync_once(source: &Path, store: &Path, limit: u32) -> Result<()> {
     let (binding, resume) = writer.prepare(&scopes)?;
     let mut driver = DriverClient::start(&source)?;
     let windows = driver.open(resume.clone())?;
+    #[cfg(feature = "fault-injection")]
+    crate::gate("snapshot_gate", "snapshot_ready", true)?;
     require(windows.len() == scopes.len(), "windows")?;
     for (window, scope) in windows.iter().zip(&scopes) {
         require(window.scope == *scope, "windows")?;

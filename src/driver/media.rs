@@ -18,17 +18,20 @@ impl Session {
             row.position == item.position && row.digest()? == item.row_hash,
             "rejected",
         )?;
-        let Fields::Wechat {
-            local_type: 3,
-            packed_info_data,
-            ..
-        } = &row.fields
-        else {
-            return Err(denied);
+        let metadata = match &row.fields {
+            Fields::Wechat {
+                local_type: 3,
+                packed_info_data,
+                ..
+            } => packed_info_data,
+            Fields::Qq {
+                fixture_image: Some(image),
+                ..
+            } => image,
+            _ => return Err(denied),
         };
         let meta: serde_json::Value =
-            serde_json::from_slice(packed_info_data.bytes().map_err(|_| denied)?)
-                .map_err(|_| denied)?;
+            serde_json::from_slice(metadata.bytes().map_err(|_| denied)?).map_err(|_| denied)?;
         let rel = meta["fixture_media"].as_str().ok_or(denied)?;
         let path = paths::relative(&root.join("media"), rel)?;
         paths::regular(&path, false)

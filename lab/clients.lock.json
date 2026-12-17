@@ -1,0 +1,18 @@
+{
+  "platform": "linux/amd64",
+  "base_tag": "2.3.0-ubuntu26.04",
+  "base": "ghcr.io/selkies-project/selkies/base@sha256:2eeb3d45416490202e70c0ef3cbfbd4be044577cd9a66f7d7c98975789f22e31",
+  "ubuntu_snapshot": "20261215T000000Z",
+  "wechat": {
+    "package": "wechat",
+    "version": "4.1.13.29",
+    "url": "https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb",
+    "sha256": "d5b21c6e21186a58b2c2fd41712a4ef90f9452735931a6b8500e85c5b0913b0b"
+  },
+  "qq": {
+    "package": "linuxqq",
+    "version": "3.2.34-53644",
+    "url": "https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.36/release/9ee04bef/QQ_3.2.34_260924_amd64_01.deb",
+    "sha256": "436c65e1dd28422e128a21cbddb5fe4e2e6c079d7f27fec2541e014d38cc336e"
+  }
+}

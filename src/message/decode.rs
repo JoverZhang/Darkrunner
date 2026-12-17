@@ -66,6 +66,7 @@ pub fn decode(scope: &Scope, row: &SourceRow) -> Result<Message> {
                     uid,
                     body,
                     peer,
+                    fixture_image,
                 },
                 Source::Qq,
             ) => {
@@ -80,7 +81,11 @@ pub fn decode(scope: &Scope, row: &SourceRow) -> Result<Message> {
                     (Cell::Null | Cell::Text(_), Cell::Integer(n)) if *n > 0 => json!(["uin", n]),
                     _ => return Err(Error("sender")),
                 };
-                (id.id()?, ts, None, body.bytes()?, sender, None, "text")
+                let (kind, media) = match fixture_image {
+                    None => ("text", None),
+                    Some(meta) => ("image", Some(meta.bytes()?.to_vec())),
+                };
+                (id.id()?, ts, None, body.bytes()?, sender, media, kind)
             }
             _ => return Err(Error("platform")),
         };

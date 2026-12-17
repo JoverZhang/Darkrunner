@@ -15,6 +15,8 @@ else:
     paths = sorted(Path("tests").glob("t[1-6]_*.rs")) if target == "all" else [Path("tests") / f"{target}.rs"]
     if target == "all" and len(paths) != 6:
         raise SystemExit("Expected six integration targets")
+    if target == "all":
+        paths.append(Path("tests/clients.rs"))
     for path in paths:
         names = re.findall(r"^#\[test\]\n(?:#\[cfg.*\]\n)*fn (\w+)\(", path.read_text(), flags=re.MULTILINE)
         if not names or any(results[name] != 1 for name in names):

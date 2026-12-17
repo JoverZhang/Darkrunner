@@ -18,6 +18,10 @@ stage() {
 }
 
 case ${1-} in
+    clients)
+        stage clients </dev/null
+        stage clients </dev/null
+        ;;
     t0) prepare ;;
     t1) stage t1_import ;;
     t2) stage t2_driver ;;
@@ -45,5 +49,5 @@ case ${1-} in
         cargo build --locked --release --bins --no-default-features --target "$host" --target-dir "$out"
         python3 -I -B scripts/release.py "$out/$host/release/msg"
         ;;
-    *) echo "Run bash scripts/check.sh {t0|t1|t2|t3|t4|t5|t6|all}" >&2; exit 2 ;;
+    *) echo "Run bash scripts/check.sh {t0|t1|t2|t3|t4|t5|t6|clients|all}" >&2; exit 2 ;;
 esac
