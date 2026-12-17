@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 
 BASE = json.loads(Path(__file__).with_name("clients.lock.json").read_text())["base"]
+STORE = Path("xwechat_files/fictional/db_storage/message/message_0.db")
 
 # The only input to this child is the synthetic directory and a synchronization signal.
 READER = """
@@ -17,8 +18,8 @@ import os
 import sqlite3
 import sys
 
-assert os.statvfs('/sample').f_flag & os.ST_RDONLY
-db = sqlite3.connect('file:/sample/source.db?mode=ro', uri=True, timeout=3, isolation_level=None)
+assert os.statvfs('/source').f_flag & os.ST_RDONLY
+db = sqlite3.connect(sys.argv[1], uri=True, timeout=3, isolation_level=None)
 db.executescript('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; BEGIN')
 
 def ids():
@@ -58,29 +59,37 @@ def exercise(root, writer):
         INSERT INTO sample VALUES (1,'A','direct',100), (2,'A','group',110),
           (3,'B','direct',110), (4,'A','other',120), (5,'A','direct',200);
     """)
-    # The parent of this temporary mount stays private to the test runner.
-    root.chmod(0o755)
-    for entry in root.iterdir():
-        entry.chmod(0o644)
-    before = fingerprint(root)
-    if set(before) != {"source.db", "source.db-wal", "source.db-shm"}:
+    folder = (root / STORE).parent
+    before = fingerprint(folder)
+    if set(before) != {STORE.name + suffix for suffix in ("", "-wal", "-shm")}:
         raise RuntimeError("expected an active WAL")
-    command = [
+    sandbox = [
         "podman", "run", "--rm", "--network=none", "--pull=never", "--read-only",
-        "--read-only-tmpfs=false", "--user=1000:1000", "--cap-drop=all",
+        "--read-only-tmpfs=false", "--userns=keep-id:uid=1000,gid=1000", "--user=1000:1000", "--cap-drop=all",
         "--security-opt=no-new-privileges", "--log-driver=none",
-        "--volume", f"{root}:/sample:ro,noexec,nodev,nosuid", "-i",
-        "--entrypoint=/usr/bin/python3", BASE, "-I", "-B", "-c", READER,
+        "--volume", f"{root}:/source:ro,noexec,nodev,nosuid", "-i",
+        "--entrypoint=/usr/bin/python3", BASE, "-I", "-B",
     ]
+    # Exercise the same schema probe as the lab before any other reader
+    # establishes a read mark in the shared memory file.
+    with Path(__file__).with_name("storage.py").open() as script:
+        result = subprocess.run([*sandbox, "-", "wechat", "--schema"], stdin=script,
+                                stdout=subprocess.PIPE, text=True, timeout=25, check=True)
+    if result.stdout.strip() != "PASS wechat SQLite schema readable, journal=wal":
+        raise RuntimeError("schema in the active WAL was not visible")
+    if before != fingerprint(folder):
+        raise RuntimeError("schema check changed the fixture")
+    print("PASS read-only schema check on an active WAL")
+    command = [*sandbox, "-c", READER, f"file:/source/{STORE}?mode=ro"]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as reader:
         if not select.select([reader.stdout], [], [], 25)[0] or reader.stdout.readline().strip() != "snapshot ready":
             raise RuntimeError("reader could not establish the snapshot")
-        if before != fingerprint(root):
+        if before != fingerprint(folder):
             raise RuntimeError("first read changed the fixture")
         writer.execute("INSERT INTO sample VALUES(6,'A','direct',121)")
-        before = fingerprint(root)
+        before = fingerprint(folder)
         reader.communicate("committed\n", timeout=25)
-        if reader.returncode or before != fingerprint(root):
+        if reader.returncode or before != fingerprint(folder):
             raise RuntimeError("read-only WAL check failed")
     print("PASS synthetic WAL scope, snapshot, next round and unchanged database files")
 
@@ -88,6 +97,6 @@ def exercise(root, writer):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "fixture"
-        root.mkdir()
-        with closing(sqlite3.connect(root / "source.db", isolation_level=None)) as db:
+        (root / STORE).parent.mkdir(parents=True)
+        with closing(sqlite3.connect(root / STORE, isolation_level=None)) as db:
             exercise(root, db)

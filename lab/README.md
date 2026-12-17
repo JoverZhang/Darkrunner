@@ -12,12 +12,36 @@ timeout 120 bash lab/storage.sh </dev/null
 
 [The inventory](storage.py) runs in a temporary, networkless instance of the pinned base with a single read-only test volume. It checks only the known application roots. It skips links, special files and credential or cache directories, counts potential media directories without descending into them, and reports aggregate file and journal counts. The probe reads at most the first 16 bytes of regular files matching a narrow set of message database names. It never opens database tables or prints paths, headers, account IDs or message contents. A zero exit status covers the inventory operation only.
 
-| Signed-out test home | Observed metadata | Still unknown |
+| Client | Before sign-in | After sign-in |
 | --- | --- | --- |
-| WeChat | Two web component database names and two journal names | Account message store and media layout |
-| QQ | One global database name with WAL and shared memory sidecars | Account message store and media layout |
+| WeChat 4.1.13.29 | Two web component database names and two journal names | One candidate message database with WAL and shared memory files, plus attachment directories |
+| QQ 3.2.34-53644 | One global database name with WAL and shared memory sidecars | One candidate message database with WAL and shared memory files, plus a picture directory |
 
-Two runs returned the same counts. File names are hints. An unrecognized layout, a missing account store or an unknown header does not prove encryption. Keep application-wide state out of the archive. Establish the test account binding and actual database format before implementing any content query.
+File attributes changed on both clients between the observations before and after the operator sent the samples. Background activity can also change these files. The observations cannot confirm receipt or identify individual messages.
+
+After sign-in, check whether the pinned SQLite build can read schema metadata. This separate command keeps the same read-only mount and disables networking.
+
+```bash
+timeout 120 bash lab/storage.sh --schema </dev/null
+```
+
+The check requires a single candidate in the observed account layout. It rejects unsafe files, incomplete WAL pairs, rollback journals and changes to the observed file attributes during the check. It opens a private read-only connection with `query_only` enabled and `trusted_schema` disabled. It checks the schema version, journal mode and presence of a table. It never queries message rows or prints schema names. A pass establishes only that SQLite can read the catalog.
+
+SQLite 3.46.1 returned [`SQLITE_NOTADB`](https://www.sqlite.org/rescode.html#notadb) for both candidates before and after sample preparation. The command checked both clients and exited with code 2. The errors leave the format and cause unresolved. Keep the readers blocked until an authorized read-only method can establish the format, bind the test account and enforce the approved scope.
+
+## Verify the live baseline
+
+Use a separate archive for each platform and scope. Enforce the account, explicit chat IDs and approved time interval at the source before reading messages. The [baseline check](baseline.py) compares a stable Darkrunner archive with the independent private ledger. Only fictional archives have exercised this check so far.
+
+| Scope | Required messages | Required linked images within that count |
+| --- | ---: | ---: |
+| Direct | 7 | 1 |
+| Two-person group | 5 | 1 |
+| Both | 12 | 2 |
+
+Each sample needs a distinct source identity in its chat. Match the sender, message type and exact text or image digest. Two identical sends require two distinct IDs. Count additional authorized messages per chat. Reject any row outside the approved platform, account, chats, senders or time interval. Require exactly one creation event per archived message, including extras.
+
+Independently compare IDs, timestamps and image bytes with the scoped source. Repeated runs must yield the same identities. Save each combined archive's observed counts and cursor. The final direct text must add exactly one message and one event, with no change to the group or images. A retry must add nothing.
 
 ## Verify read-only WAL behavior
 
@@ -27,7 +51,7 @@ After the base image is cached, run the [synthetic WAL test](test_wal.py) with n
 timeout 60 python3 -I -B lab/test_wal.py </dev/null
 ```
 
-A host writer keeps a fictional SQLite database open. A reader in the pinned base sees only the test directory on a read-only mount. It filters by account, conversation and time. A new commit stays outside the active snapshot and appears in the next transaction. The test rejects writes and compares the database, WAL and shared memory files around each read. This verifies a possible SQLite access pattern. Real client compatibility still needs separate evidence.
+A host writer keeps a fictional SQLite database open. The same schema check must see a table committed to the active WAL. A second reader in the pinned base filters by account, conversation and time. A new commit stays outside the active snapshot and appears in the next transaction. The test rejects writes and compares the bytes and modification times of the database, WAL and shared memory files around each read. Real client compatibility still needs separate evidence.
 
 Keep raw evidence, login materials and the operator guide on the authorized devices. Never extract keys, change client protections or automate the chat UI. A lost session must end the check without prompting.
 
@@ -85,6 +109,8 @@ Exit code 1 signals a mismatch. Code 2 means a prerequisite or observation is mi
 
 QQ showed a confined compositor before sign-in. The WeChat sign-in window exposed no identifiable renderer during a 65-second observation. If `BLOCKED wechat renderer sandbox not observable` is the only outstanding check, the operator can sign in to the dedicated test account. Repeat the process check during setup. Keep the renderer result open until it passes. Stop on a mismatch. Wait for both platforms to pass before sending the baseline or reading messages.
 
+Both signed-in clients passed the main process and renderer checks before sample preparation and again after the operator disconnected. Both containers stayed running.
+
 Stop the desktops without removing their volumes or secrets.
 
 ```bash
@@ -99,4 +125,4 @@ Run [the fictional cases](../tests/clients.rs) from two fresh sets of stores wit
 bash scripts/check.sh clients </dev/null
 ```
 
-The direct, group and combined scopes expect 7, 5 and 12 messages respectively, with one creation event per message and one image per chat. A final direct message yields 13 events in the combined store. The tests also cover missing inputs, concurrent arrivals, repeated content, delayed images, recovery, cursor replay and source or driver session loss. A driver session mismatch simulates failure at the protocol boundary. It cannot verify a real account logout.
+The fixed fixtures require exactly 7, 5 and 12 messages respectively, with one creation event per message and one image per chat. A final direct message yields exactly 13 events in the combined store. The tests also cover missing inputs, concurrent arrivals, repeated content, delayed images, recovery, cursor replay and source or driver session loss. A driver session mismatch simulates failure at the protocol boundary. It cannot verify a real account logout. [Separate tests](test_baseline.py) exercise extra sends and rejected mismatches in the live baseline check.

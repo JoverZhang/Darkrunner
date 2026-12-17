@@ -10,14 +10,16 @@ test account's local databases and media (read-only view)
 
 ## Linux clients
 
+The operator completed setup on both clients. Both renderer checks passed. [Local storage checks](lab/README.md#inspect-storage) found one candidate database per client. SQLite could not read either schema. Live access is blocked at step 3. Preserve the signed-in volumes and the original sample window.
+
 | Step | Evidence required |
 | --- | --- |
 | 1. Inspect the signed-out lab | Validate the pinned binaries, isolated homes, desktop access, main process restrictions and any visible renderer sandboxes. Inventory only the two test volumes through read-only mounts. Separate application state from potential account stores. |
 | 2. Prepare the baseline once | The operator signs in to each test account. The everyday account stays on its own device. If the WeChat login window exposes no renderer, follow the [staged check](lab/README.md#isolation-and-verification). Verify both renderer sandboxes before the operator sends the private baseline in the direct and two-person group conversations. The account store may first appear during this session. |
 | 3. Establish local access | Compare scoped metadata before and after setup. Bind the test account, two exact chat IDs and approved time window before reading message content. Verify the database format, schema, permissions, journal mode, consistent snapshot and media layout. Record the evidence separately for each client version. |
 | 4. Implement the readers | Use read-only handles and bounded pages. Map local IDs, sender and direction, exact timestamps, text and image references. Reject unsupported data, stale sessions, scope drift and inconsistent snapshots before committing. Preserve the last committed checkpoint. Never route a profile through the fixture reader. |
-| 5. Verify unattended reads | With the browser disconnected, repeat direct, group and combined runs from fresh archives. Expect 7, 5 and 12 messages with matching event counts and 1, 1 and 2 images. Check the independent ledger, excluded rows, idle syncs, restart, retries and cursor replay. |
-| 6. Verify the final increment once | After both platforms pass, the operator sends one new direct message per platform. Each combined archive must reach 13 messages, 13 creation events and 2 images, then add nothing on retry. Keep the original baseline window for future runs. |
+| 5. Verify unattended reads | With the browser disconnected, repeat direct, group and combined runs from fresh archives. Match all [required samples](lab/README.md#verify-the-live-baseline) one to one. Count extra authorized messages separately. Verify exact identities and event counts across runs, excluded rows, idle syncs, restart, retries and cursor replay. |
+| 6. Verify the final increment once | After both platforms pass, save the actual counts and cursors. The operator sends one new direct text per platform. Require exactly one new message and creation event per archive, no group or image changes and zero additions on retry. Keep the original baseline window for future runs. |
 
 An absent account database before login leaves its format unknown. A recognizable [SQLite header](https://www.sqlite.org/fileformat2.html) alone cannot establish readable tables or ownership. An unrecognized header alone cannot prove encryption. If a store is protected and no authorized read-only method is available, stop that reader. Never extract keys, copy credentials, inject code, change client protections or drive the chat UI.
 
