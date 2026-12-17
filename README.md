@@ -4,7 +4,7 @@ Archive fictional WeChat and QQ messages on Linux. `msg` imports JSON files, syn
 
 Use local directories you control. Keep real clients, credentials and chat data out of this workflow. The [fixture format](docs/format.md) defines the supported data, limits and failure behavior.
 
-The separate [Linux client lab](lab/README.md) runs isolated, signed-out desktops. Live message access remains blocked. Run `bash scripts/check.sh clients` to repeat the fictional two-platform regression suite twice without any client or login.
+The [Linux client lab](lab/README.md) inspects dedicated local database volumes read-only. The [plan](PLAN.md) separates this inventory from real message access, which remains unverified. Run `bash scripts/check.sh clients` to repeat the fictional two-platform suite twice without clients or logins.
 
 ## Prepare once
 

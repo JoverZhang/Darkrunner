@@ -12,6 +12,10 @@ prepare() {
     cargo fetch --locked
 }
 
+inventory() {
+    timeout 30 python3 -I -B -m unittest discover -s lab -p test_storage.py </dev/null
+}
+
 stage() {
     timeout 300 cargo test --locked --all-features --test "$1" | tee "$work/results"
     python3 -I -B scripts/results.py "$work/results" "$1"
@@ -19,8 +23,10 @@ stage() {
 
 case ${1-} in
     clients)
-        stage clients </dev/null
-        stage clients </dev/null
+        for run in 1 2; do
+            inventory
+            stage clients </dev/null
+        done
         ;;
     t0) prepare ;;
     t1) stage t1_import ;;
@@ -31,6 +37,7 @@ case ${1-} in
     t6) stage t6_watch_security ;;
     all)
         prepare
+        inventory
         cargo fmt --all -- --check
         cargo clippy --locked --all-targets --all-features -- -D warnings
         timeout 300 cargo test --locked --all-features | tee "$work/results"

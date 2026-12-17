@@ -1,17 +1,35 @@
 # Linux client lab
 
-**Live reads are blocked. Keep both clients signed out.** The lab verifies the pre-login desktops. Darkrunner reads fictional fixtures only. Never use a client profile as a fixture source.
+The source under evaluation is each Linux client's **local database and media**. The [plan](../PLAN.md) defines the read-only boundary and acceptance steps. A public messaging API is unnecessary. The current archive driver accepts fictional fixtures. Never point it at a client profile.
 
-## Evidence required for live access
+## Inspect storage
 
-A supported, authorized source must limit reads to the approved account, conversation IDs and time window before ingestion. It must supply stable message IDs, exact bodies, senders, timestamps and image content for both history and increments. It must work without UI control, credential extraction, repeated manual exports or changes to read state.
+Use the existing lab volumes. Run the same command before and after authorized setup. The desktop can be stopped for the signed-out inventory.
 
-| Platform | Interfaces checked | Result |
+```bash
+timeout 120 bash lab/storage.sh </dev/null
+```
+
+[The inventory](storage.py) runs in a temporary, networkless instance of the pinned base with a single read-only test volume. It checks only the known application roots. It skips links, special files and credential or cache directories, counts potential media directories without descending into them, and reports aggregate file and journal counts. The probe reads at most the first 16 bytes of regular files matching a narrow set of message database names. It never opens database tables or prints paths, headers, account IDs or message contents. A zero exit status covers the inventory operation only.
+
+| Signed-out test home | Observed metadata | Still unknown |
 | --- | --- | --- |
-| WeChat | [PC OpenSDK](https://developers.weixin.qq.com/doc/oplatform/Website_App/WeChat_PC_APIs/guideline.html), [website login](https://developers.weixin.qq.com/doc/oplatform/Website_App/WeChat_Login/Authorized_Interface_Calling_UnionID.html) | The documented capabilities include launching and sharing mini programs and reading authorized profile information. No qualifying personal chat history interface was identified. |
-| QQ | [QQ Connect](https://wiki.connect.qq.com/get_user_info), [direct bot events](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/c2c_message_create.html), [group bot events](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html) | Profile access and events involving a bot do not provide the two personal accounts' existing direct and group history. |
+| WeChat | Two web component database names and two journal names | Account message store and media layout |
+| QQ | One global database name with WAL and shared memory sidecars | Account message store and media layout |
 
-Review any new source against these requirements before requesting a login. Keep the operator guide, identities, samples and evidence on the authorized devices. A session can expire. An unattended check must stop safely if identity, scope or session validity cannot be established.
+Two runs returned the same counts. File names are hints. An unrecognized layout, a missing account store or an unknown header does not prove encryption. Keep application-wide state out of the archive. Establish the test account binding and actual database format before implementing any content query.
+
+## Verify read-only WAL behavior
+
+After the base image is cached, run the [synthetic WAL test](test_wal.py) with no real profile mounted.
+
+```bash
+timeout 60 python3 -I -B lab/test_wal.py </dev/null
+```
+
+A host writer keeps a fictional SQLite database open. A reader in the pinned base sees only the test directory on a read-only mount. It filters by account, conversation and time. A new commit stays outside the active snapshot and appears in the next transaction. The test rejects writes and compares the database, WAL and shared memory files around each read. This verifies a possible SQLite access pattern. Real client compatibility still needs separate evidence.
+
+Keep raw evidence, login materials and the operator guide on the authorized devices. Never extract keys, change client protections or automate the chat UI. A lost session must end the check without prompting.
 
 ## Build and start
 
@@ -49,7 +67,7 @@ The clients have outbound network access. Each runs as UID 1000 with default sec
 
 Exit code 1 signals a mismatch. Code 2 means a prerequisite or observation is missing. Success covers the desktop checks only. Do not relax the sandbox to make a check pass.
 
-On the pre-login run, both clients displayed windows and passed the access checks. Recreating the containers with the same image IDs and separate volumes retained only the corresponding test marker in each home. QQ showed a confined compositor. WeChat had no observable renderer at this stage, so its sandbox check remained `BLOCKED`. No signed-in behavior was tested.
+On the pre-login run, both clients displayed windows and passed the access checks. Recreating the containers with the same image IDs and separate volumes retained only the corresponding test marker in each home. QQ showed a confined compositor. A 65-second observation from WeChat startup showed auxiliary processes but no verifiable renderer. The desktop check returns `BLOCKED` until the sandbox can be observed. The operator can open a built-in information page while still signed out to give the process check another opportunity. Keep both accounts signed out until that check passes. No signed-in behavior was tested.
 
 Stop the desktops without removing their volumes or secrets.
 
