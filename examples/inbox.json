@@ -1,0 +1,32 @@
+[
+  {
+    "account_id": "demo-owner",
+    "conversation_type": "direct",
+    "conversation_id": "demo-friend",
+    "chat_room": "Lin",
+    "sender": "Lin",
+    "ts": 1700000000,
+    "is_self": false,
+    "content": "Are you going to the library tomorrow?"
+  },
+  {
+    "account_id": "demo-owner",
+    "conversation_type": "direct",
+    "conversation_id": "demo-friend",
+    "chat_room": "Lin",
+    "sender": "Me",
+    "ts": 1700000000,
+    "is_self": true,
+    "content": "Yes, see you in the morning."
+  },
+  {
+    "account_id": "demo-owner",
+    "conversation_type": "group",
+    "conversation_id": "demo-room",
+    "chat_uid": "demo-room",
+    "sender_name": "Ye",
+    "ts": 1700000001,
+    "is_self": false,
+    "content": "The book club reading list has been updated."
+  }
+]
