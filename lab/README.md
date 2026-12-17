@@ -54,6 +54,14 @@ timeout 180 bash lab/check.sh </dev/null
 
 Each build context contains one verified package. The cache under `${XDG_CACHE_HOME:-$HOME/.cache}/darkrunner/lab` also records local image IDs and installed package inventories outside the contexts. The [Dockerfile](Dockerfile) follows the [upstream package installation procedure](https://github.com/selkies-project/selkies/blob/2.3.0/docs/components/base-image.md). Use `podman start` to resume existing containers. A changed image requires a deliberate review before recreation.
 
+Both sign-in windows request a fixed size. [The desktop settings](selkies.env) disable automatic maximization so each client can position its controls at that size. The pre-login check rejects a maximized fixed-size window. To apply this setting to existing containers on their next start, run the following command. It leaves running clients and their home volumes in place.
+
+```bash
+for app in wechat qq; do
+  podman update --env SELKIES_WM_MAXIMIZE=false "dr-lab-$app"
+done
+```
+
 ## Isolation and verification
 
 | Container | HTTPS on the host | Private home volume |

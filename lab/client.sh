@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run inside the container. Inspect window metadata only, never pixels or input.
 set -eu
+export LC_ALL=C
 app=$1
 package=$2
 version=$3
@@ -16,6 +17,18 @@ visible=false
 for id in $(xprop -root _NET_CLIENT_LIST | grep -o '0x[0-9a-f]*'); do
   xprop -id "$id" WM_CLASS | grep -q "= \"$app\"," || continue
   xwininfo -id "$id" | grep -q 'Map State: IsViewable' || continue
+  # Both login windows publish identical minimum and maximum sizes.
+  # A maximized frame can leave their controls out of place.
+  hints=$(xprop -id "$id" WM_NORMAL_HINTS _NET_WM_STATE)
+  if printf '%s\n' "$hints" | awk '
+    /minimum size:/ {min = $5 "x" $7}
+    /maximum size:/ {max = $5 "x" $7}
+    /_NET_WM_STATE_MAXIMIZED_/ {maximized = 1}
+    END {exit !(maximized && min != "" && min == max)}
+  '; then
+    echo "FAIL $app fixed-size window is maximized"
+    exit 1
+  fi
   pid=$(xprop -id "$id" _NET_WM_PID | awk '{print $3}')
   test "$(readlink /proc/"$pid"/exe)" = "$(readlink -f "/usr/bin/$app")"
   test "$(sha256sum /proc/"$pid"/exe | cut -d' ' -f1)" = "$digest"
