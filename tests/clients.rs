@@ -75,15 +75,17 @@ fn setup(platform: &str, rows: &[Item]) -> Lab {
         .unwrap();
     }
     for kind in BOTH {
+        // Use the pinned chatlog-keeper paging fixtures linked in PLAN.md.
+        // Only the last QQ column is a Darkrunner image fixture extension.
         let columns = if platform == "wechat" {
-            "local_type INTEGER, create_time INTEGER, real_sender_id INTEGER,
+            "local_type INTEGER NOT NULL, create_time INTEGER NOT NULL, real_sender_id INTEGER NOT NULL,
              message_content BLOB, server_id TEXT, packed_info_data BLOB"
                 .to_owned()
         } else {
             let peer = if kind == DIRECT { "40030" } else { "40021" };
             format!(
-                r#""40001" INTEGER, "40050" REAL, "40090" TEXT, "40033" INTEGER,
-                        "40020" TEXT, "40800" BLOB, "{peer}" TEXT, fixture_image BLOB"#
+                r#""40001" INTEGER, "40050" REAL NOT NULL, "40090" TEXT, "40033" INTEGER,
+                        "40020" TEXT, "40800" BLOB NOT NULL, "{peer}" TEXT NOT NULL, fixture_image BLOB"#
             )
         };
         db.execute(
@@ -161,6 +163,30 @@ fn verify(lab: &Lab, platform: &str, expected: &[Item]) -> Result<(), &'static s
         images
     );
     Ok(())
+}
+
+#[test]
+fn upstream_text_fixtures_preserve_same_second_repeats_across_pages() {
+    let rows = [BASELINE[1], BASELINE[2], BASELINE[8]];
+    for platform in PLATFORMS {
+        let lab = setup(platform, &rows);
+        let db = lab.shard("source.db");
+        for kind in BOTH {
+            let name = table(platform, kind);
+            let sql = if platform == "qq" {
+                format!("ALTER TABLE {name} DROP COLUMN fixture_image")
+            } else {
+                // The upstream fixture binds strings to a BLOB-affinity column.
+                format!("UPDATE {name} SET message_content=CAST(message_content AS TEXT)")
+            };
+            db.execute(&sql, []).unwrap();
+        }
+        drop(db);
+        for _ in 0..2 {
+            ok(&mut lab.sync(1));
+            verify(&lab, platform, &rows).unwrap();
+        }
+    }
 }
 
 #[test]

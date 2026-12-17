@@ -52,6 +52,17 @@ class Inventory(unittest.TestCase):
     def contents(self):
         return {p: p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
 
+    def test_qq_linux_fixture_marker_never_grants_schema_access(self):
+        # chatlog-keeper's Linux discovery fixture uses a nonstandard prefix.
+        marker = b"SQLite header 3\0" + bytes(64)
+        self.put(".config/QQ/nt_qq_abcdef0123456789/nt_db/nt_msg.db", marker)
+        self.put("xwechat_files/private-account/db_storage/message/message_0.db", marker)
+        before = self.contents()
+        self.assertEqual(inspect_home(self.home, "qq"), {"qq_linux_marker": 1})
+        self.assertEqual(inspect_home(self.home, "wechat"), {"unknown_header": 1})
+        self.assertEqual(check_schema(self.home, "qq")[0], "BLOCKED")
+        self.assertEqual(before, self.contents())
+
     def test_known_media_directories_are_counted_without_opening_files(self):
         for folder in ("msg/attach", "msg/file", "msg/video"):
             self.put(f"xwechat_files/profile/{folder}/message.db")

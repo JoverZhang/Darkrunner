@@ -17,6 +17,8 @@ timeout 120 bash lab/storage.sh </dev/null
 | WeChat 4.1.13.29 | Two web component database names and two journal names | One candidate message database with WAL and shared memory files, plus attachment directories |
 | QQ 3.2.34-53644 | One global database name with WAL and shared memory sidecars | One candidate message database with WAL and shared memory files, plus a picture directory |
 
+Both candidate paths fit the [pinned locator rules](../PLAN.md#existing-readers). The QQ candidate also matched the first 16 bytes of the [Linux discovery fixture](https://github.com/labazhou2024/chatlog-keeper/blob/014d9d18621c12e578af41170e229cdbcdf8a72c/tests/test_linux_platform.py#L84-L94). The inventory reports this as `qq_linux_marker`. The WeChat candidate still reports `unknown_header`. Neither result grants access to message rows.
+
 File attributes changed on both clients between the observations before and after the operator sent the samples. Background activity can also change these files. The observations cannot confirm receipt or identify individual messages.
 
 After sign-in, check whether the pinned SQLite build can read schema metadata. This separate command keeps the same read-only mount and disables networking.

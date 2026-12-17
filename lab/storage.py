@@ -41,6 +41,10 @@ def header_hint(fd, name, info):
         os.close(file)
     if len(prefix) < 16:
         return "short_header"
+    # Match the Linux discovery fixture linked in the lab notes. This says
+    # nothing about the payload, account binding or schema readability.
+    if name == "nt_msg.db" and prefix == b"SQLite header 3\0":
+        return "qq_linux_marker"
     return "sqlite_header" if prefix == b"SQLite format 3\0" else "unknown_header"
 
 
