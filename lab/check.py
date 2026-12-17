@@ -1,5 +1,6 @@
-"""Probe the local pre-login desktops. Never log HTTP responses or secrets."""
+"""Check the lab desktops or inspect running clients without connecting to them."""
 
+import argparse
 import base64
 import json
 import os
@@ -112,16 +113,17 @@ def desktop(app, port):
         require(policy[option]["value"] is False and policy[option]["locked"] is True, option)
 
 
-def check_app(app, port):
+def check_app(app, port, *, processes_only):
     name = f"dr-lab-{app}"
     version = LOCK[app]["version"]
     image = podman("image", "inspect", "--format", "{{.Id}}", f"localhost/dr-{app}:{version}")
     built = (CACHE / f"{app}.id").read_text().strip().removeprefix("sha256:")
     require(image.removeprefix("sha256:") == built, "image changed since build")
     container(name, port, image)
-    desktop(app, port)
-    print(f"PASS {app} isolation, TLS, HTTP and WebSocket authentication, sharing and transfers",
-          flush=True)
+    if not processes_only:
+        desktop(app, port)
+        print(f"PASS {app} isolation, TLS, HTTP and WebSocket authentication, sharing and transfers",
+              flush=True)
     digest = podman("run", "--rm", "--network=none", "--pull=never",
                     "--entrypoint=/usr/bin/sha256sum", image, "/usr/bin/" + app).split()[0]
     with (ROOT / "client.sh").open() as script:
@@ -135,10 +137,14 @@ def check_app(app, port):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--processes", action="store_true",
+                        help="check containers and processes without taking the desktop connection")
+    args = parser.parse_args()
     status = 0
     for app, port in (("wechat", 18081), ("qq", 18082)):
         try:
-            outcome = check_app(app, port)
+            outcome = check_app(app, port, processes_only=args.processes)
         except Failure as error:
             print(f"FAIL {app} {error}", file=sys.stderr)
             outcome = 1

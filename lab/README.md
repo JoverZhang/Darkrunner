@@ -71,11 +71,19 @@ done
 
 The clients have outbound network access. Each runs as UID 1000 with default seccomp, no new privileges, no added capabilities and no host desktop, home, devices or engine socket. Podman mounts separate desktop passwords, certificates and keys. Protect the local copies under `${XDG_STATE_HOME:-$HOME/.local/state}/darkrunner/lab`. Keep credentials out of command lines, logs and Git. Remote access requires SSH forwarding and an independent check of each certificate fingerprint.
 
-[The check](check.sh) tests each missing secret in isolation. It checks login challenges on HTTPS and WebSocket upgrades, authenticated server policy and denial of uploads, downloads and token management. The [process check](client.sh) connects a visible window to the executable in the built image without inspecting chat contents. It looks for a renderer or compositor in a nested PID namespace with an additional seccomp filter and no effective capabilities.
+[The full check](check.sh) opens a controller connection. Run it before the operator connects. It tests each missing secret in isolation, checks HTTPS and WebSocket authentication and verifies that the server denies sharing, uploads, downloads and token management. Both clients passed these checks. Recreating each container with the same image and volume retained only its own test marker.
+
+While the operator is connected, check the pinned images, containers and processes without opening a desktop connection or reading desktop passwords.
+
+```bash
+timeout 60 python3 -I -B lab/check.py --processes </dev/null
+```
+
+The [process check](client.sh) ties a visible window to the executable in the built image without inspecting chat contents. It verifies seccomp, no new privileges and zero effective capabilities for the main process and each identified renderer. Each renderer also needs a nested PID namespace and an additional seccomp filter.
 
 Exit code 1 signals a mismatch. Code 2 means a prerequisite or observation is missing. Success covers the desktop checks only. Do not relax the sandbox to make a check pass.
 
-On the pre-login run, both clients displayed windows and passed the access checks. Recreating the containers with the same image IDs and separate volumes retained only the corresponding test marker in each home. QQ showed a confined compositor. A 65-second observation from WeChat startup showed auxiliary processes but no verifiable renderer. The desktop check returns `BLOCKED` until the sandbox can be observed. The operator can open a built-in information page while still signed out to give the process check another opportunity. Keep both accounts signed out until that check passes. No signed-in behavior was tested.
+QQ showed a confined compositor before sign-in. The WeChat sign-in window exposed no identifiable renderer during a 65-second observation. If `BLOCKED wechat renderer sandbox not observable` is the only outstanding check, the operator can sign in to the dedicated test account. Repeat the process check during setup. Keep the renderer result open until it passes. Stop on a mismatch. Wait for both platforms to pass before sending the baseline or reading messages.
 
 Stop the desktops without removing their volumes or secrets.
 
