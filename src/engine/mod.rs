@@ -1,6 +1,6 @@
 mod import;
 mod watch;
-pub use import::import;
+pub use import::{import, receive};
 pub use watch::watch;
 
 use crate::{

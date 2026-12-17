@@ -23,6 +23,12 @@ fn run() -> Result<()> {
     let store = Path::new(get("--store")?);
     match (verb.as_str(), options.len()) {
         ("import", 3) => engine::import(Path::new(get("--input")?), get("--format")?, store),
+        ("receive", 4) => engine::receive(
+            Path::new(get("--request-file")?),
+            get("--since")?.parse().map_err(|_| USAGE)?,
+            get("--until")?.parse().map_err(|_| USAGE)?,
+            store,
+        ),
         ("sync", 3) => engine::sync_once(
             Path::new(get("--source")?),
             store,

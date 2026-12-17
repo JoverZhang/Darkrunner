@@ -8,6 +8,14 @@ An inbox is one UTF-8 JSON array. Each record has exactly one of `chat_room` (We
 
 A [window](../examples/readback.ndjson) is a single NDJSON stream with zero or more message frames followed by exactly one `window_end`. Message timestamps lie in the closed interval from `since` to `until`. Frames share a source, account and conversation. Coverage must be `local_only`. The nonnegative integer count `records` must cover `emitted`, which must equal the message count. Local coverage cannot establish completeness on any client. The importer validates the whole file and commits in one transaction without moving shard progress.
 
+## Scoped receive
+
+[`msg receive`](../lab/README.md#receive-a-text-window) reads one window from noninteractive stdin. The owner-only request file must be a regular file outside the archive. It contains exactly four JSON strings, `source` (`wechat` or `qq`), `account_id`, `conversation_type` (`direct` or `group`) and `conversation_id`. WeChat group IDs end in `@chatroom`. Use exact IDs and pass inclusive integer Unix seconds as `--since` and `--until`.
+
+The command checks every record against the request and verifies both time bounds and the source on the final frame, including for empty windows. It requires a nonempty `source_offset`. It rejects unreadable records, WeChat types other than text (1) and recognized attachment metadata. A rejected window adds no messages or events. The caller must establish the account, active session and authorization at the source. Passing these checks cannot establish that an upstream reader returned every message.
+
+QQ records can have an empty `sender_uid`. Imports retain `sender_qq` in the sender object when available. Replays of older rows check the number in the original record.
+
 ## Synthetic source
 
 The source contains a version 1 `manifest.json`, ordinary SQLite files and optional media under `media/`. Use the [fixture builder](../acceptance/verify.py) for the exact table layouts. This minimal manifest selects a direct conversation.
@@ -55,7 +63,8 @@ Chunks must have contiguous offsets, stable total size and an exact final marker
 
 | Resource | Inclusive bound | Failure |
 | --- | --- | --- |
-| Import file | 16 MiB | `input_limit` |
+| Import file or receive stream | 16 MiB | `input_limit` |
+| Receive request file | 16 KiB | `input_limit` |
 | Manifest | 1 MiB | `input_limit` |
 | Protocol frame in either direction | 1,048,576 encoded bytes excluding LF | `frame_limit` |
 | Page | 1 to 32 rows, watch uses 16 | `page_limit` |
@@ -69,4 +78,4 @@ The frame limit applies after JSON escaping and Base64 expansion. Reduce the pag
 
 ## Code map
 
-The two [entry points](../src/bin/) dispatch to [import, sync and watch](../src/engine/) or [driver service](../src/driver/). The parent validates each page before [decoding](../src/message/). [Archive transactions](../src/archive/) own the only writes to SQLite. [Media recovery](../src/media/) owns staging and publication. [Path checks](../src/paths.rs) apply to both programs. Production builds omit test-only interruption and synchronization hooks.
+The two [entry points](../src/bin/) dispatch to [import, receive, sync and watch](../src/engine/) or [driver service](../src/driver/). The parent validates each page before [decoding](../src/message/). [Archive transactions](../src/archive/) own the only writes to SQLite. [Media recovery](../src/media/) owns staging and publication. [Path checks](../src/paths.rs) apply to both programs. Production builds omit test-only interruption and synchronization hooks.

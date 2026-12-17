@@ -363,3 +363,158 @@ fn qq_rejects_an_invalid_image_column_or_an_out_of_scope_reference() {
     fails(&mut invalid.sync(2), "layout");
     assert!(!invalid.store.join("archive.db").exists());
 }
+
+fn received(
+    lab: &Lab,
+    request: &std::path::Path,
+    frames: &[serde_json::Value],
+) -> std::process::Command {
+    let input = lab.root.join("reader-output");
+    fs::write(
+        &input,
+        frames
+            .iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>(),
+    )
+    .unwrap();
+    let mut cmd = lab.command(MSG, "receive");
+    cmd.arg("--request-file")
+        .arg(request)
+        .args(["--since", "100", "--until", "101"])
+        .stdin(fs::File::open(input).unwrap());
+    cmd
+}
+
+#[test]
+fn receive_checks_the_approved_chat_and_interval_before_any_write() {
+    use std::os::unix::fs::PermissionsExt;
+    for platform in PLATFORMS {
+        for (kind, peer) in [
+            (DIRECT, "contact"),
+            (
+                GROUP,
+                if platform == "wechat" {
+                    "room@chatroom"
+                } else {
+                    "room"
+                },
+            ),
+        ] {
+            let lab = Lab::new();
+            let file = lab.root.join("request.json");
+            let scope = json!({"source":platform,"account_id":"A","conversation_type":kind,"conversation_id":peer});
+            let mut message = json!({"event":"message","source":platform,"event_id":"event1","record":{
+                "account_id":"A","conversation_type":kind,"conversation_id":peer,"ts":100,
+                "content":MARK,"source_offset":"first"}});
+            if platform == "wechat" {
+                message["record"]["msg_type"] = json!(1);
+            }
+            let end = json!({"event":"window_end","source":platform,"coverage":"local_only",
+                "since":100,"until":101,"records":1,"emitted":1});
+            let frames = [message.clone(), end.clone()];
+            fails(&mut received(&lab, &file, &frames), "missing");
+            fs::write(&file, scope.to_string()).unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+            fails(&mut received(&lab, &file, &frames), "private_request");
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+            for (field, value) in [
+                ("source_offset", json!("")),
+                ("account_id", json!("other")),
+                ("conversation_id", json!("other")),
+                (
+                    "conversation_type",
+                    json!(if kind == DIRECT { GROUP } else { DIRECT }),
+                ),
+                ("source", json!("wrong")),
+                ("chat_uid", json!("other")),
+                ("is_group_chat", json!(kind == DIRECT)),
+                ("decode_status", json!("unreadable")),
+            ] {
+                let mut altered = message.clone();
+                altered["record"][field] = value;
+                fails(&mut received(&lab, &file, &[altered, end.clone()]), "scope");
+            }
+            let mut broad = end.clone();
+            broad["since"] = json!(99);
+            fails(
+                &mut received(&lab, &file, &[message.clone(), broad]),
+                "scope",
+            );
+            fails(&mut received(&lab, &file, &frames[..1]), "window");
+            let mut with_image = message.clone();
+            if platform == "wechat" {
+                with_image["record"]["msg_type"] = json!(3);
+            } else {
+                with_image["record"]["attachment_meta"] = json!({"kind":"image"});
+            }
+            fails(
+                &mut received(&lab, &file, &[with_image, end.clone()]),
+                "unsupported_media",
+            );
+            if platform == "wechat" {
+                let mut notice = message.clone();
+                notice["record"]["msg_type"] = json!(10000);
+                fails(
+                    &mut received(&lab, &file, &[notice, end.clone()]),
+                    "unsupported_type",
+                );
+            }
+            assert!(!lab.store.exists());
+            for _ in 0..2 {
+                ok(&mut received(&lab, &file, &frames));
+            }
+            assert_eq!(lab.events(0).len(), 1);
+            let before = fingerprint(&lab.store);
+            let mut empty = end.clone();
+            empty["records"] = json!(0);
+            empty["emitted"] = json!(0);
+            empty["source"] = json!(if platform == "qq" { "wechat" } else { "qq" });
+            fails(&mut received(&lab, &file, &[empty]), "scope");
+            assert_eq!(fingerprint(&lab.store), before);
+        }
+    }
+}
+
+#[test]
+fn receive_keeps_distinct_qq_senders_when_the_uid_is_empty() {
+    use std::os::unix::fs::PermissionsExt;
+    let lab = Lab::new();
+    let file = lab.root.join("request.json");
+    let scope = json!({"source":"qq","account_id":"A","conversation_type":"group","conversation_id":"room"});
+    fs::write(&file, scope.to_string()).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    let message = |id: i64, sender: i64| {
+        json!({
+            "event":"message","source":"qq","event_id":id.to_string(),
+            "record":{"account_id":"A","conversation_type":"group","conversation_id":"room",
+                "ts":100,"msg_id":id,"sender_uid":"","sender_qq":sender,
+                "source_offset":format!("qq:{id}"),"content":MARK}
+        })
+    };
+    let end = json!({"event":"window_end","source":"qq","coverage":"local_only",
+        "since":100,"until":101,"records":2,"emitted":2});
+    let mut frames = [message(1, 20), message(2, 30), end];
+    ok(&mut received(&lab, &file, &frames));
+    let count: i64 = lab
+        .db()
+        .query_row(
+            "SELECT count(DISTINCT json_extract(sender,'$.sender_qq')) FROM v_messages",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 2);
+    // Earlier releases retained sender_qq only in the original window frame.
+    Connection::open(lab.store.join("archive.db"))
+        .unwrap()
+        .execute(
+            "UPDATE messages SET sender=json_remove(sender,'$.sender_qq')",
+            [],
+        )
+        .unwrap();
+    ok(&mut received(&lab, &file, &frames));
+    frames[1] = message(2, 20);
+    fails(&mut received(&lab, &file, &frames), "conflict");
+    assert_eq!(lab.events(0).len(), 2);
+}

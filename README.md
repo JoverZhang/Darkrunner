@@ -4,7 +4,7 @@ Archive fictional WeChat and QQ messages on Linux. `msg` imports JSON files, syn
 
 Use local directories you control. Keep real clients, credentials and chat data out of this workflow. The [fixture format](docs/format.md) defines the supported data, limits and failure behavior.
 
-The [Linux client lab](lab/README.md) inspects dedicated test volumes read-only. Both signed-in clients passed the sandbox checks. SQLite returned `SQLITE_NOTADB` for both candidate stores, so live message reads remain [blocked](PLAN.md#linux-clients). Run `bash scripts/check.sh clients` to repeat the fictional two-platform suite twice without clients or logins.
+The [Linux client lab](lab/README.md) inspects dedicated test volumes read-only. Both signed-in clients passed the sandbox checks. SQLite returned `SQLITE_NOTADB` for both candidate stores, so live message reads remain [blocked](PLAN.md#linux-clients). The [`msg receive` example](lab/README.md#receive-a-text-window) checks a fictional chatlog-keeper text window against a private request. Run `bash scripts/check.sh clients` to repeat the fictional two-platform suite twice without clients or logins.
 
 ## Prepare once
 

@@ -31,6 +31,29 @@ The check requires a single candidate in the observed account layout. It rejects
 
 SQLite 3.46.1 returned [`SQLITE_NOTADB`](https://www.sqlite.org/rescode.html#notadb) for both candidates before and after sample preparation. The command checked both clients and exited with code 2. The errors leave the format and cause unresolved. Keep the readers blocked until an authorized read-only method can establish the format, bind the test account and enforce the approved scope.
 
+## Receive a text window
+
+[The adapter](keeper.py) uses the [pinned chatlog-keeper implementation](../PLAN.md#existing-readers). It calls the upstream WeChat or QQ page reader for one account and one conversation. Both constructors set `allow_live_key_extract=False`. The reader may use database keys already provisioned for that account. The request, archive command, logs and repository must never contain a key.
+
+The isolated reader expects a read-only test home at `/source` and its own read-only home at `/provider`. It takes the platform and two inclusive Unix seconds as arguments and a private request on stdin. Use a trusted build with no network, host home or client process access. The adapter checks the mounts. It cannot establish a current login or provision a reader. Both live accounts still need that verification.
+
+To check the archive side with the release binary, run this example from the repository root. It reads only [fictional data](../examples/readback.ndjson).
+
+```bash
+umask 077
+work="$(mktemp -d)"
+host="$(rustc -vV | sed -n 's/^host: //p')"
+msg="$PWD/target/acceptance/$host/release/msg"
+printf '%s\n' '{"source":"wechat","account_id":"demo-owner","conversation_type":"direct","conversation_id":"demo-friend"}' > "$work/request.json"
+"$msg" receive --request-file "$work/request.json" --since 100 --until 103 \
+  --store "$work/archive" < examples/readback.ndjson
+"$msg" events --store "$work/archive" --after 0
+```
+
+Expect one creation event. Repeating the receive command keeps the same event. The [window checks](../docs/format.md#scoped-receive) run before any archive write. Keep the request identical at both ends. A completed window only covers the rows the reader reported.
+
+In a network-isolated test, the pinned upstream request parser, paging functions and formatter ran against synthetic pages. Both chat types on both platforms preserved two same-second sends and added zero events on retry. An unavailable reader produced no window. The test used no live client, database key or native decoder. The image samples remain mandatory. The current command rejects recognized attachments until it can link the bytes.
+
 ## Verify the live baseline
 
 Use a separate archive for each platform and scope. Enforce the account, explicit chat IDs and approved time interval at the source before reading messages. The [baseline check](baseline.py) compares a stable Darkrunner archive with the independent private ledger. Only fictional archives have exercised this check so far.
@@ -55,7 +78,7 @@ timeout 60 python3 -I -B lab/test_wal.py </dev/null
 
 A host writer keeps a fictional SQLite database open. The same schema check must see a table committed to the active WAL. A second reader in the pinned base filters by account, conversation and time. A new commit stays outside the active snapshot and appears in the next transaction. The test rejects writes and compares the bytes and modification times of the database, WAL and shared memory files around each read. Real client compatibility still needs separate evidence.
 
-Keep raw evidence, login materials and the operator guide on the authorized devices. Never extract keys, change client protections or automate the chat UI. A lost session must end the check without prompting.
+Keep raw evidence, login materials and the operator guide on the authorized devices. Do not inspect client memory, change client protections or automate the chat UI. A lost session must end the check without prompting.
 
 ## Build and start
 
