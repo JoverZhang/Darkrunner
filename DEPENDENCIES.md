@@ -19,7 +19,14 @@ The host uses Arch Linux packages verified with `pacman -Qkk sqlite pkgconf glib
 
 ## Fictional inputs
 
-The pinned [examples](https://github.com/labazhou2024/chatlog-keeper/tree/014d9d18621c12e578af41170e229cdbcdf8a72c/examples) and [MIT license](acceptance/fixtures/LICENSE-chatlog-keeper.txt) are from chatlog-keeper. The English files under `examples/` translate the two examples. [The preparation script](scripts/kit.py) pins the exact digests of the two ignored originals, license and project-owned verifier. It can fetch only the two data files on explicit request. No upstream program runs.
+The pinned [examples](https://github.com/labazhou2024/chatlog-keeper/tree/014d9d18621c12e578af41170e229cdbcdf8a72c/examples) and [MIT license](acceptance/fixtures/LICENSE-chatlog-keeper.txt) are from chatlog-keeper. The English files under `examples/` translate the two examples. [The preparation script](scripts/kit.py) pins the exact digests of the two ignored originals, license and project-owned verifier. It can fetch only the two data files on explicit request. The preparation script runs no upstream program.
+
+The [reader references](PLAN.md#existing-readers) pin the same chatlog-keeper revision for the Linux QQ discovery marker and the WeChat and QQ test table definitions. The lab reuses these fixture values under the same MIT license. The tests run offline without installing the upstream tools.
+
+## Isolated reader
+
+Only the [reader adapter](lab/keeper.py) imports chatlog-keeper. It targets the Python interfaces at commit `014d9d18621c12e578af41170e229cdbcdf8a72c`, including private paging functions. Review changes to those functions and reader defaults before updating the pin. The [interoperability check](lab/README.md#receive-a-text-window) exercised the pinned framing and paging code with synthetic pages. The Rust binaries and offline suite have no dependency on that installation.
+
 ## Final feature check
 
 Before compiling the final JSON feature set, the T0 check ran again. The cached serde_json 1.0.157 archive still matched the lockfile. The `raw_value` and `arbitrary_precision` features preserve input tokens. The `float_roundtrip` feature uses the crate's local lexical conversion routines for correctly rounded SQLite REAL values. It adds no package, build hook or external tool.

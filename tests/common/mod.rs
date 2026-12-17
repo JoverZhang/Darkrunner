@@ -235,3 +235,54 @@ pub fn interrupted(cmd: &mut Command, mode: &str, code: i32) {
     assert_eq!(out.status.code(), Some(code), "{mode} was not reached");
     assert!(out.stdout.is_empty() && out.stderr.is_empty());
 }
+
+#[cfg(feature = "fault-injection")]
+pub mod controls {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        process::{Child, ChildStderr, Command, Stdio},
+    };
+
+    pub struct Gate {
+        child: Child,
+        err: BufReader<ChildStderr>,
+    }
+    impl Gate {
+        pub fn start(cmd: &mut Command, mode: &str) -> Self {
+            let mut child = cmd
+                .env("MSG_TEST_FAULT", mode)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let err = BufReader::new(child.stderr.take().unwrap());
+            Self { child, err }
+        }
+        pub fn observe(&mut self, expected: &str) {
+            let mut line = String::new();
+            self.err.read_line(&mut line).unwrap();
+            assert_eq!(line, format!("{expected}\n"));
+        }
+        pub fn resume(&mut self) {
+            writeln!(self.child.stdin.as_mut().unwrap(), "next").unwrap();
+        }
+        pub fn finish(mut self, success: bool) {
+            self.child.stdin.take();
+            assert_eq!(self.child.wait().unwrap().success(), success);
+            assert!(self.err.fill_buf().unwrap().is_empty());
+            assert!(
+                BufReader::new(self.child.stdout.take().unwrap())
+                    .fill_buf()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+    }
+    impl Drop for Gate {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}

@@ -26,5 +26,13 @@ pub fn fields(r: &rusqlite::Row<'_>) -> Result<Fields> {
         uid: Cell::get(r, 5)?,
         body: Cell::get(r, 6)?,
         peer: Cell::get(r, 7)?,
+        fixture_image: if let Ok(index) = r.as_ref().column_index("fixture_image") {
+            match Cell::get(r, index)? {
+                Cell::Null => None,
+                metadata => Some(metadata),
+            }
+        } else {
+            None
+        },
     })
 }

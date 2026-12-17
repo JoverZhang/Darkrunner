@@ -132,6 +132,9 @@ pub enum Fields {
         #[serde(rename = "40800")]
         body: Cell,
         peer: Cell,
+        // Keep the wire representation and checkpoint digests of text rows stable.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fixture_image: Option<Cell>,
     },
 }
 

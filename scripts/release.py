@@ -15,11 +15,11 @@ from verify import MARK, PNG, TABLE, check, fixture
 MSG = Path(sys.argv[1]).resolve(strict=True)
 
 
-def run(work, store, verb, *args, fault=""):
+def run(work, store, verb, *args, fault="", data=b""):
     env = {"MSG_TEST_FAULT": fault} if fault else {}
     result = subprocess.run(
         [MSG, verb, "--store", store, *args], cwd=work, env=env, capture_output=True,
-        stdin=subprocess.DEVNULL, timeout=30
+        input=data, timeout=30
     )
     check(result.returncode == 0 and not result.stderr, f"release {verb} failed")
     check(MARK.encode() not in result.stdout, "unredacted release output")
@@ -51,6 +51,14 @@ def main():
                 run(work, store, "import", "--format", fmt, "--input", ROOT / "examples" / filename)
         imported = events(work, store)
         check(len(imported) == 4 and events(work, store, imported[1]["seq"]) == imported[2:], "imports")
+        request = work / "request.json"
+        request.write_text(json.dumps(dict(source="wechat", account_id="demo-owner",
+                                           conversation_type="direct", conversation_id="demo-friend")))
+        request.chmod(0o600)
+        run(work, store, "receive", "--request-file", request, "--since", "100", "--until", "103",
+            data=(ROOT / "examples/readback.ndjson").read_bytes())
+        check(events(work, store) == imported, "receive replay added an event")
+        print("PASS release receive replays the matching imported window")
         source = work / "source"
         fixture(source)
         store = work / "archive"
@@ -70,7 +78,8 @@ def main():
         media = query(store, "SELECT source_id,status,sha256 FROM v_media ORDER BY source_id")
         check(media == [(i, "available", digest) for i in ("im1", "im2", "im3")], "media repair")
         print("PASS release import, sync, events, watch and image repair")
-        for mode in ("before_commit", "after_commit", "before_publish", "after_publish", "poll_gate", "writer_gate"):
+        for mode in ("before_commit", "after_commit", "before_publish", "after_publish",
+                     "poll_gate", "writer_gate", "snapshot_gate"):
             source = work / f"input-{mode}"
             fixture(source)
             store = work / f"store-{mode}"

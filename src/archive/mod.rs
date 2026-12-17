@@ -129,10 +129,15 @@ fn insert(tx: &rusqlite::Transaction<'_>, m: &Message) -> Result<bool> {
         ],
     )?;
     if inserted == 0 {
+        // Early QQ imports kept sender_qq only in the inbox item or window
+        // frame. Compare that original number before accepting a legacy row.
         let same: bool = tx.query_row(
-            "SELECT raw=? AND raw_type IS ? AND sender=? AND timestamp_exact=?
-                    AND media IS ?
-             FROM messages WHERE message_key=?",
+            "SELECT raw=?1 AND raw_type IS ?2 AND timestamp_exact=?4 AND media IS ?5
+                AND (sender=?3 OR (
+                    source='qq' AND sender=json_remove(?3, '$.sender_qq')
+                    AND ?3 -> '$.sender_qq' IS CASE WHEN event_id IS NULL
+                        THEN record -> '$.sender_qq' ELSE record -> '$.record.sender_qq' END))
+             FROM messages WHERE message_key=?6",
             params![m.raw, m.raw_type, sender, timestamp, m.media, m.key],
             |r| r.get(0),
         )?;
